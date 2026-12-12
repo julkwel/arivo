@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { BankRates } from '../domain/bank';
+import { toISODate } from '../domain/dates';
+import type { DayBankRates, DayRates, RateHistory } from '../domain/foreign';
 import { BACKUP_VERSION, type Backup } from '../domain/exchange';
 import { BUNDLED_RATES, type RateTable } from '../domain/fx';
 import { isCurrency, type Currency } from '../domain/money';
@@ -32,6 +34,10 @@ interface TransactionRow {
   date: string;
   created_at: string;
   recurring_id: number | null;
+  original_currency: string | null;
+  original_amount: number | null;
+  rate: number | null;
+  rate_date: string | null;
 }
 
 interface RecurringRow {
@@ -86,6 +92,10 @@ const toTransaction = (r: TransactionRow): Transaction => ({
   date: r.date,
   createdAt: r.created_at,
   recurringId: r.recurring_id,
+  originalCurrency: r.original_currency == null ? null : currencyOf(r.original_currency),
+  originalAmount: r.original_amount,
+  rate: r.rate,
+  rateDate: r.rate_date,
 });
 
 const toRecurring = (r: RecurringRow): Recurring => ({
@@ -206,8 +216,8 @@ export async function deleteAccount(db: SQLiteDatabase, id: number): Promise<voi
 
 export async function insertTransaction(db: SQLiteDatabase, t: TransactionDraft): Promise<number> {
   const r = await db.runAsync(
-    `INSERT INTO transactions (type, amount, fee, to_amount, account_id, to_account_id, category, note, date, created_at, recurring_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO transactions (type, amount, fee, to_amount, account_id, to_account_id, category, note, date, created_at, recurring_id,
+     original_currency, original_amount, rate, rate_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     t.type,
     t.amount,
     t.fee,
@@ -219,6 +229,10 @@ export async function insertTransaction(db: SQLiteDatabase, t: TransactionDraft)
     t.date,
     now(),
     t.recurringId,
+    t.originalCurrency,
+    t.originalAmount,
+    t.rate,
+    t.rateDate,
   );
   return r.lastInsertRowId;
 }
@@ -226,7 +240,7 @@ export async function insertTransaction(db: SQLiteDatabase, t: TransactionDraft)
 export async function updateTransaction(db: SQLiteDatabase, id: number, t: TransactionDraft): Promise<void> {
   await db.runAsync(
     `UPDATE transactions SET type = ?, amount = ?, fee = ?, to_amount = ?, account_id = ?, to_account_id = ?,
-     category = ?, note = ?, date = ? WHERE id = ?`,
+     category = ?, note = ?, date = ?, original_currency = ?, original_amount = ?, rate = ?, rate_date = ? WHERE id = ?`,
     t.type,
     t.amount,
     t.fee,
@@ -236,6 +250,10 @@ export async function updateTransaction(db: SQLiteDatabase, id: number, t: Trans
     t.category,
     t.note,
     t.date,
+    t.originalCurrency,
+    t.originalAmount,
+    t.rate,
+    t.rateDate,
     id,
   );
 }
@@ -327,6 +345,10 @@ export async function payOccurrence(db: SQLiteDatabase, r: Recurring, dueDate: I
       note: p.note,
       date: p.date,
       recurringId: r.id,
+      originalCurrency: null,
+      originalAmount: null,
+      rate: null,
+      rateDate: null,
     });
     await db.runAsync(
       "INSERT INTO occurrence_records (recurring_id, due_date, status, transaction_id) VALUES (?, ?, 'paid', ?)",
@@ -397,7 +419,61 @@ export async function saveRates(db: SQLiteDatabase, table: RateTable): Promise<v
       table.date,
       table.fetchedAt ?? now(),
     );
+    await writeRateDay(db, table);
   });
+}
+
+/** Local day of a download timestamp, never before the publication day. */
+function fetchedOn(publication: string, fetchedAt: string | null): string {
+  const day = toISODate(fetchedAt ? new Date(fetchedAt) : new Date());
+  return day > publication ? day : publication;
+}
+
+/** Adds a day to the market history; seeing a publication again extends its period. */
+async function writeRateDay(db: SQLiteDatabase, table: RateTable): Promise<void> {
+  await db.runAsync(
+    `INSERT INTO rate_days (date, base, fetched_on) VALUES (?, ?, ?)
+     ON CONFLICT(date) DO UPDATE SET base = excluded.base, fetched_on = max(fetched_on, excluded.fetched_on)`,
+    table.date,
+    table.base,
+    fetchedOn(table.date, table.fetchedAt),
+  );
+  await db.runAsync('DELETE FROM rate_history WHERE date = ?', table.date);
+  for (const [currency, rate] of Object.entries(table.rates)) {
+    await db.runAsync('INSERT INTO rate_history (date, currency, rate) VALUES (?, ?, ?)', table.date, currency, rate);
+  }
+}
+
+/** Market rates of a past day, downloaded for an operation of that day: history only, not the current rates. */
+export async function saveRateDay(db: SQLiteDatabase, table: RateTable): Promise<void> {
+  await db.withTransactionAsync(() => writeRateDay(db, table));
+}
+
+/** Every market and MCB rate seen, oldest first. */
+export async function loadRateHistory(db: SQLiteDatabase): Promise<RateHistory> {
+  const [days, rates, bankDays, bankRates] = await Promise.all([
+    db.getAllAsync<{ date: string; base: string; fetched_on: string }>('SELECT * FROM rate_days ORDER BY date'),
+    db.getAllAsync<{ date: string; currency: string; rate: number }>('SELECT * FROM rate_history'),
+    db.getAllAsync<{ bank: string; date: string; fetched_on: string }>("SELECT * FROM bank_rate_days WHERE bank = 'mcb' ORDER BY date"),
+    db.getAllAsync<{ date: string; currency: string; buy: number; sell: number }>(
+      "SELECT date, currency, buy, sell FROM bank_rate_history WHERE bank = 'mcb' ORDER BY currency",
+    ),
+  ]);
+  const market = new Map<string, DayRates>();
+  for (const d of days) {
+    if (isCurrency(d.base)) market.set(d.date, { date: d.date, fetchedOn: d.fetched_on, base: d.base, rates: {} });
+  }
+  for (const r of rates) {
+    const day = market.get(r.date);
+    if (day && isCurrency(r.currency)) day.rates[r.currency] = r.rate;
+  }
+  const mcb = new Map<string, DayBankRates>(
+    bankDays.map((d) => [d.date, { bank: 'mcb', date: d.date, fetchedOn: d.fetched_on, rows: [] }]),
+  );
+  for (const r of bankRates) {
+    if (isCurrency(r.currency)) mcb.get(r.date)?.rows.push({ currency: r.currency, buy: r.buy, sell: r.sell });
+  }
+  return { market: [...market.values()], mcb: [...mcb.values()] };
 }
 
 /** Last downloaded counter rates of a bank, null when never downloaded. */
@@ -428,6 +504,24 @@ export async function saveBankRates(db: SQLiteDatabase, rates: BankRates): Promi
       rates.date,
       rates.fetchedAt,
     );
+    await db.runAsync(
+      `INSERT INTO bank_rate_days (bank, date, fetched_on) VALUES (?, ?, ?)
+       ON CONFLICT(bank, date) DO UPDATE SET fetched_on = max(fetched_on, excluded.fetched_on)`,
+      rates.bank,
+      rates.date,
+      fetchedOn(rates.date, rates.fetchedAt),
+    );
+    await db.runAsync('DELETE FROM bank_rate_history WHERE bank = ? AND date = ?', rates.bank, rates.date);
+    for (const r of rates.rows) {
+      await db.runAsync(
+        'INSERT INTO bank_rate_history (bank, date, currency, buy, sell) VALUES (?, ?, ?, ?, ?)',
+        rates.bank,
+        rates.date,
+        r.currency,
+        r.buy,
+        r.sell,
+      );
+    }
   });
 }
 
@@ -488,7 +582,8 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
     for (const t of b.transactions) {
       await db.runAsync(
         `INSERT INTO transactions (id, type, amount, fee, to_amount, account_id, to_account_id, category, note, date,
-         created_at, recurring_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         created_at, recurring_id, original_currency, original_amount, rate, rate_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         t.id,
         t.type,
         t.amount,
@@ -501,6 +596,10 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
         t.date,
         t.createdAt,
         t.recurringId,
+        t.originalCurrency,
+        t.originalAmount,
+        t.rate,
+        t.rateDate,
       );
     }
     for (const rec of b.records) {

@@ -1,18 +1,20 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { deleteTransaction, insertTransaction, updateTransaction } from '../db/repository';
+import { convertAtRate, defaultRate, parseRate, rateDecimals, rateToInput } from '../domain/foreign';
 import { rateBetween } from '../domain/fx';
 import { DEFAULT_CURRENCY, amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
 import type { TransactionType } from '../domain/types';
 import { normalizeTransaction, validateTransaction, type DraftError, type TransactionDraft } from '../domain/validation';
+import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { AppText, Button, Card, Empty, ErrorText, Field, Input, Screen, Segmented } from '../ui/components';
-import { AccountPicker, CategoryPicker, DateField } from '../ui/pickers';
+import { AccountPicker, CategoryPicker, CurrencyPicker, DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
 
 export default function TransactionForm() {
-  const { t, theme, lang, today, accounts, transactions, recurrings, fx, money, mutate } = useApp();
+  const { t, theme, lang, today, accounts, transactions, recurrings, fx, money, mutate, prefs, rateHistory, ensureRatesOn } = useApp();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id?: string;
@@ -24,7 +26,19 @@ export default function TransactionForm() {
   const currencyOf = (id: number | null | undefined): Currency => accounts.find((a) => a.id === id)?.currency ?? DEFAULT_CURRENCY;
 
   const [type, setType] = useState<TransactionType>(existing?.type ?? params.type ?? 'expense');
-  const [amount, setAmount] = useState(existing ? amountToInput(existing.amount, currencyOf(existing.accountId), lang) : '');
+  const [amount, setAmount] = useState(
+    existing?.originalCurrency && existing.originalAmount
+      ? amountToInput(existing.originalAmount, existing.originalCurrency, lang)
+      : existing
+        ? amountToInput(existing.amount, currencyOf(existing.accountId), lang)
+        : '',
+  );
+  // Currency the amount is typed in; null = the account's.
+  const [entry, setEntry] = useState<Currency | null>(existing?.originalCurrency ?? null);
+  // Exact rate typed by the user; empty = the rate of the operation's date.
+  const [rateInput, setRateInput] = useState(
+    existing?.originalCurrency && existing.rate && existing.rateDate == null ? rateToInput(existing.rate, lang) : '',
+  );
   const [fee, setFee] = useState(existing?.fee ? amountToInput(existing.fee, currencyOf(existing.accountId), lang) : '');
   const [received, setReceived] = useState(
     existing?.toAmount != null ? amountToInput(existing.toAmount, currencyOf(existing.toAccountId), lang) : '',
@@ -43,7 +57,46 @@ export default function TransactionForm() {
   const toCurrency = currencyOf(toAccountId);
   // Between two currencies the received amount is asked for; it defaults to today's rate.
   const crossCurrency = type === 'transfer' && toAccountId != null && toCurrency !== currency;
-  const parsedAmount = parseAmount(amount, currency, lang);
+  // Income or expense typed in another currency: converted at the rate of its date.
+  const foreign = type !== 'transfer' && entry != null && entry !== currency ? entry : null;
+  const amountCurrency = foreign ?? currency;
+  const parsedAmount = parseAmount(amount, amountCurrency, lang);
+  const computedRate =
+    foreign && type !== 'transfer'
+      ? defaultRate({ from: foreign, to: currency, date, type, source: prefs.ratesSource }, rateHistory)
+      : null;
+  // An edited operation keeps its rate while what decided it does not change.
+  const unchanged =
+    existing?.originalCurrency === foreign &&
+    existing?.rateDate != null &&
+    existing.rate != null &&
+    existing.date === date &&
+    existing.type === type &&
+    existing.accountId === accountId;
+  const autoRate =
+    unchanged && existing?.rate != null && existing.rateDate != null
+      ? {
+          rate: existing.rate,
+          date: existing.rateDate,
+          exact: existing.rateDate === date || (computedRate?.date === existing.rateDate && computedRate.exact),
+          side: computedRate?.side ?? 'mid',
+        }
+      : computedRate;
+  const manualRate = rateInput.trim() ? parseRate(rateInput, lang) : null;
+  const rate = rateInput.trim() ? manualRate : (autoRate?.rate ?? null);
+  const converted = foreign && parsedAmount && rate ? convertAtRate(parsedAmount, foreign, currency, rate) : null;
+  const rateText = (r: number) =>
+    `1 ${foreign} = ${money
+      .number(r, rateDecimals(r))
+      .replace(/([.,]\d*?)0+$/, '$1')
+      .replace(/[.,]$/, '')} ${currency}`;
+
+  // Market rates of a past day can be downloaded; MCB only has what the app saved.
+  const missingDay = !!foreign && !unchanged && (!computedRate || (!computedRate.exact && computedRate.source === 'market'));
+  useEffect(() => {
+    if (missingDay) void ensureRatesOn(date);
+  }, [missingDay, date, ensureRatesOn]);
+
   const suggestedReceived = parsedAmount ? fx.convert(parsedAmount, currency, toCurrency) : null;
   const keyboard = (c: Currency) => (minorFactor(c) > 1 ? 'decimal-pad' : 'number-pad');
 
@@ -60,7 +113,7 @@ export default function TransactionForm() {
     const draft: TransactionDraft = normalizeTransaction(
       {
         type,
-        amount: parsedAmount ?? 0,
+        amount: foreign ? (converted ?? 0) : (parsedAmount ?? 0),
         fee: fee.trim() ? (parseAmount(fee, currency, lang) ?? -1) : 0,
         toAmount: received.trim() ? (parseAmount(received, toCurrency, lang) ?? -1) : suggestedReceived,
         accountId: accountId ?? 0,
@@ -69,6 +122,10 @@ export default function TransactionForm() {
         note,
         date,
         recurringId: existing?.recurringId ?? null,
+        originalCurrency: foreign,
+        originalAmount: foreign ? (parsedAmount ?? 0) : null,
+        rate: foreign ? rate : null,
+        rateDate: foreign && !rateInput.trim() ? (autoRate?.date ?? null) : null,
       },
       !crossCurrency,
     );
@@ -147,9 +204,9 @@ export default function TransactionForm() {
               setAmount(v);
               setError(null);
             }}
-            keyboardType={keyboard(currency)}
+            keyboardType={keyboard(amountCurrency)}
             placeholder="0"
-            suffix={currencySymbol(currency)}
+            suffix={currencySymbol(amountCurrency)}
             autoFocus={!existing}
           />
         </Field>
@@ -196,6 +253,64 @@ export default function TransactionForm() {
             <Field label={t.transaction.account}>
               <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
             </Field>
+            <Field label={t.transaction.currency} hint={foreign ? undefined : t.transaction.currencyHint}>
+              <CurrencyPicker
+                value={amountCurrency}
+                onChange={(c) => {
+                  setEntry(c === currency ? null : c);
+                  setRateInput('');
+                  setError(null);
+                }}
+              />
+            </Field>
+            {foreign ? (
+              <>
+                <Card style={{ marginBottom: space.lg, gap: space.xs }}>
+                  <AppText variant="caption" muted>
+                    {t.transaction.converted(currency)}
+                  </AppText>
+                  <AppText variant="h2" color={theme[type]} style={{ fontVariant: ['tabular-nums'] }}>
+                    {converted != null ? money.format(converted, currency) : '—'}
+                  </AppText>
+                  {rate ? (
+                    <AppText variant="caption" muted>
+                      {rateText(rate)}
+                    </AppText>
+                  ) : null}
+                  {!rateInput.trim() && autoRate && !autoRate.exact ? (
+                    <AppText variant="caption" color={theme.warning}>
+                      {t.transaction.rateFallback(formatDate(date, lang))}
+                    </AppText>
+                  ) : null}
+                </Card>
+                <Field
+                  label={t.transaction.rate}
+                  hint={[
+                    rateInput.trim() ? t.transaction.rateManual : '',
+                    autoRate
+                      ? t.transaction.rateDefault(
+                          rateText(autoRate.rate),
+                          t.transaction.rateSources[autoRate.side === 'mid' ? 'market' : autoRate.side],
+                          formatDate(autoRate.date, lang),
+                        )
+                      : t.transaction.rateNone,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  <Input
+                    value={rateInput}
+                    onChangeText={(v) => {
+                      setRateInput(v);
+                      setError(null);
+                    }}
+                    keyboardType="decimal-pad"
+                    placeholder={autoRate ? rateToInput(autoRate.rate, lang) : '0'}
+                    suffix={currencySymbol(currency)}
+                  />
+                </Field>
+              </>
+            ) : null}
             <Field label={t.transaction.category}>
               <CategoryPicker type={type} value={category} onChange={setCategory} />
             </Field>

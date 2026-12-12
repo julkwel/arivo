@@ -4,9 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, useColorScheme } from 'react-native';
 import {
   loadBankRates,
+  loadRateHistory,
   loadRates,
   loadSnapshot,
   saveBankRates,
+  saveRateDay,
   saveRates,
   setSetting as saveSetting,
   type Snapshot,
@@ -14,12 +16,13 @@ import {
 import { bankRateTable, mergeRates, type BankRates } from '../domain/bank';
 import { accountBalances, inMainCurrency } from '../domain/balances';
 import { todayISO } from '../domain/dates';
-import { isStale, makeFx, type Fx, type RateTable } from '../domain/fx';
+import type { RateHistory } from '../domain/foreign';
+import { BUNDLED_RATES, isStale, makeFx, type Fx, type RateTable } from '../domain/fx';
 import { formatCompact, formatMoney, formatNumber, type Currency, type FormatOptions } from '../domain/money';
 import type { ISODate } from '../domain/types';
 import { dictionary, resolveLanguage, type Dictionary, type Language } from '../i18n';
 import { rescheduleReminders } from '../services/notifications';
-import { downloadMcbRates, downloadRates } from '../services/rates';
+import { downloadMcbRates, downloadRates, downloadRatesOn } from '../services/rates';
 import { darkTheme, lightTheme, type Theme } from '../ui/theme';
 import { parseSettings, serializeSetting, type SettingKey, type Settings } from './settings';
 
@@ -55,6 +58,10 @@ interface AppContextValue extends Snapshot {
   /** Cached MCB counter rates, null until the first download. */
   mcb: BankRates | null;
   mcbStatus: RatesStatus;
+  /** Every market and MCB rate seen, per publication day, for operations in a foreign currency. */
+  rateHistory: RateHistory;
+  /** Downloads the market rates of a past day once, when online (no-op otherwise). */
+  ensureRatesOn: (date: ISODate) => Promise<void>;
   /** null until NetInfo answers. */
   online: boolean | null;
   refreshRates: () => Promise<void>;
@@ -76,6 +83,14 @@ const EMPTY: Snapshot = {
   settings: {},
 };
 
+/** The bundled rates are the history until something is downloaded. */
+const BUNDLED_DAY: RateHistory['market'][number] = {
+  date: BUNDLED_RATES.date,
+  fetchedOn: BUNDLED_RATES.date,
+  base: BUNDLED_RATES.base,
+  rates: BUNDLED_RATES.rates,
+};
+
 /** Rates are downloaded again when older than this, as soon as the phone is online. */
 const RATES_MAX_AGE_HOURS = 12;
 /** Minimum delay between two automatic attempts after a failure. */
@@ -89,6 +104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ratesStatus, setRatesStatus] = useState<RatesStatus>('idle');
   const [mcb, setMcb] = useState<BankRates | null>(null);
   const [mcbStatus, setMcbStatus] = useState<RatesStatus>('idle');
+  const [storedHistory, setStoredHistory] = useState<RateHistory>({ market: [], mcb: [] });
   const [online, setOnline] = useState<boolean | null>(null);
   const [today, setToday] = useState(todayISO);
 
@@ -98,11 +114,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let live = true;
-    Promise.all([loadSnapshot(db), loadRates(db), loadBankRates(db, 'mcb')]).then(([s, r, m]) => {
+    Promise.all([loadSnapshot(db), loadRates(db), loadBankRates(db, 'mcb'), loadRateHistory(db)]).then(([s, r, m, h]) => {
       if (!live) return;
       setSnapshot(s);
       setRates(r);
       setMcb(m);
+      setStoredHistory(h);
     });
     return () => {
       live = false;
@@ -146,8 +163,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       console.warn('[arivo] MCB rates not updated', e);
       setMcbStatus('error');
     }
+    setStoredHistory(await loadRateHistory(db));
     loading.current = false;
   }, [db]);
+
+  // One attempt per day and session: a day without a file (future, too old) is not retried.
+  const triedDays = useRef(new Set<string>());
+  const ensureRatesOn = useCallback(
+    async (date: ISODate) => {
+      if (!online || date > todayISO() || triedDays.current.has(date)) return;
+      triedDays.current.add(date);
+      try {
+        await saveRateDay(db, await downloadRatesOn(date));
+        setStoredHistory(await loadRateHistory(db));
+      } catch (e) {
+        console.warn(`[arivo] rates of ${date} not downloaded`, e);
+      }
+    },
+    [db, online],
+  );
+  const rateHistory = useMemo(
+    () => (storedHistory.market.length ? storedHistory : { ...storedHistory, market: [BUNDLED_DAY] }),
+    [storedHistory],
+  );
 
   // Offline-first: the cache is always used; it is refreshed in the background
   // when the phone is online and the rates are old.
@@ -248,6 +286,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ratesStatus,
         mcb,
         mcbStatus,
+        rateHistory,
+        ensureRatesOn,
         online,
         refreshRates,
         mutate,
@@ -272,6 +312,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ratesStatus,
       mcb,
       mcbStatus,
+      rateHistory,
+      ensureRatesOn,
       online,
       refreshRates,
       mutate,

@@ -43,6 +43,17 @@ export interface Transaction {
   createdAt: string;
   /** Set when the transaction pays a recurring occurrence. */
   recurringId: number | null;
+  /**
+   * Income or expense typed in another currency than the account's: `amount` is the
+   * converted value, these keep what was typed. All null otherwise.
+   */
+  originalCurrency: Currency | null;
+  /** Typed amount, in minor units of `originalCurrency`. */
+  originalAmount: number | null;
+  /** Units of the account currency for one unit of `originalCurrency`. */
+  rate: number | null;
+  /** Publication day of the rates used; null when the rate was typed by hand. */
+  rateDate: ISODate | null;
 }
 
 export type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';

@@ -149,6 +149,10 @@ describe('transaction validation', () => {
     date: '2026-12-11',
     recurringId: null,
     toAmount: null,
+    originalCurrency: null,
+    originalAmount: null,
+    rate: null,
+    rateDate: null,
   };
 
   it('rejects invalid drafts', () => {

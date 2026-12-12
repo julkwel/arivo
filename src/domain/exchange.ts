@@ -2,8 +2,11 @@ import { isValidISODate } from './dates';
 import { CURRENCY_INFO, DEFAULT_CURRENCY, isCurrency, type NumberLocale } from './money';
 import type { Account, OccurrenceRecord, Recurring, Transaction, TransactionType } from './types';
 
-/** v2: accounts have a currency, transfers a received amount, recurrings an optional fixed rate. */
-export const BACKUP_VERSION = 2;
+/**
+ * v2: accounts have a currency, transfers a received amount, recurrings an optional fixed rate.
+ * v3: incomes and expenses may keep the foreign amount typed and its rate.
+ */
+export const BACKUP_VERSION = 3;
 
 export interface Backup {
   app: 'arivo';
@@ -99,6 +102,20 @@ export function validateBackup(data: unknown): Backup {
     if (!accountIds.has(tx.accountId)) fail(`transaction ${tx.id}: unknown account`);
     if (tx.type === 'transfer' && (tx.toAccountId == null || !accountIds.has(tx.toAccountId))) {
       fail(`transaction ${tx.id}: unknown destination account`);
+    }
+    tx.originalCurrency ??= null;
+    tx.originalAmount ??= null;
+    tx.rate ??= null;
+    tx.rateDate ??= null;
+    if (
+      tx.originalCurrency != null &&
+      (!isCurrency(tx.originalCurrency) ||
+        !isInt(tx.originalAmount) ||
+        tx.originalAmount <= 0 ||
+        !(typeof tx.rate === 'number' && tx.rate > 0) ||
+        (tx.rateDate != null && !isValidISODate(tx.rateDate)))
+    ) {
+      fail(`transaction ${tx.id}: invalid foreign amount`);
     }
   }
   const recurringIds = new Set<number>();

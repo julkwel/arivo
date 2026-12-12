@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { balanceHistory, dailyExpenses, expensesByCategory, fixedVsVariable, monthlyFlows } from '../analytics';
-import { transactionsToCSV, validateBackup } from '../exchange';
+import { BACKUP_VERSION, transactionsToCSV, validateBackup } from '../exchange';
 import { EMPTY_FILTERS, filterTransactions, groupByMonth } from '../history';
 import { account, fx, recurring, tx } from './fixtures';
 
@@ -239,7 +239,7 @@ describe('exchange', () => {
       settings: {},
     };
     const b = validateBackup(v1);
-    expect(b.version).toBe(2);
+    expect(b.version).toBe(BACKUP_VERSION);
     expect(b.accounts[0].currency).toBe('MGA');
     expect(b.transactions[0].toAmount).toBeNull();
     expect(b.recurrings.map((r) => [r.rate, r.rateCurrency])).toEqual([

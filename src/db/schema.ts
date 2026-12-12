@@ -132,6 +132,50 @@ export const MIGRATIONS: string[] = [
     fetched_at TEXT NOT NULL
   );
   `,
+  // v4: incomes and expenses typed in a foreign currency keep the typed amount and the
+  // rate (amount stays the converted value, so balances need nothing). Every rate seen
+  // is kept per publication day, so an operation is converted at the rate of its date.
+  `
+  ALTER TABLE transactions ADD COLUMN original_currency TEXT;
+  ALTER TABLE transactions ADD COLUMN original_amount INTEGER CHECK (original_amount IS NULL OR original_amount > 0);
+  ALTER TABLE transactions ADD COLUMN rate REAL CHECK (rate IS NULL OR rate > 0);
+  ALTER TABLE transactions ADD COLUMN rate_date TEXT;
+
+  -- fetched_on: last day these rates were the latest ones, so they were in force from date to fetched_on.
+  CREATE TABLE rate_days (
+    date TEXT PRIMARY KEY,
+    base TEXT NOT NULL,
+    fetched_on TEXT NOT NULL
+  );
+  CREATE TABLE rate_history (
+    date TEXT NOT NULL REFERENCES rate_days(date) ON DELETE CASCADE,
+    currency TEXT NOT NULL,
+    rate REAL NOT NULL CHECK (rate > 0),
+    PRIMARY KEY (date, currency)
+  );
+  CREATE TABLE bank_rate_days (
+    bank TEXT NOT NULL,
+    date TEXT NOT NULL,
+    fetched_on TEXT NOT NULL,
+    PRIMARY KEY (bank, date)
+  );
+  CREATE TABLE bank_rate_history (
+    bank TEXT NOT NULL,
+    date TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    buy REAL NOT NULL CHECK (buy > 0),
+    sell REAL NOT NULL CHECK (sell > 0),
+    PRIMARY KEY (bank, date, currency),
+    FOREIGN KEY (bank, date) REFERENCES bank_rate_days(bank, date) ON DELETE CASCADE
+  );
+
+  -- The rates already cached start the history.
+  INSERT INTO rate_days (date, base, fetched_on) SELECT rates_date, base, max(rates_date, substr(fetched_at, 1, 10)) FROM exchange_meta;
+  INSERT INTO rate_history (date, currency, rate) SELECT m.rates_date, r.currency, r.rate FROM exchange_rates r, exchange_meta m;
+  INSERT INTO bank_rate_days (bank, date, fetched_on) SELECT bank, rates_date, max(rates_date, substr(fetched_at, 1, 10)) FROM bank_rates_meta;
+  INSERT INTO bank_rate_history (bank, date, currency, buy, sell)
+    SELECT b.bank, m.rates_date, b.currency, b.buy, b.sell FROM bank_rates b JOIN bank_rates_meta m ON m.bank = b.bank;
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

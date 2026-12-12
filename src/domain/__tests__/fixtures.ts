@@ -31,6 +31,10 @@ export function tx(p: Partial<Transaction> & Pick<Transaction, 'type' | 'amount'
     date: '2026-12-01',
     createdAt: '2026-12-01T00:00:00.000Z',
     recurringId: null,
+    originalCurrency: null,
+    originalAmount: null,
+    rate: null,
+    rateDate: null,
     ...p,
   };
 }

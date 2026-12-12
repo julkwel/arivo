@@ -312,6 +312,11 @@ export function TransactionRow({ tx, onPress }: { tx: Transaction; onPress?: () 
             → {money.format(tx.toAmount ?? tx.amount, received.currency)}
           </AppText>
         ) : null}
+        {tx.originalCurrency && tx.originalAmount ? (
+          <AppText variant="caption" muted style={{ fontVariant: ['tabular-nums'] }}>
+            {money.format(tx.originalAmount, tx.originalCurrency)}
+          </AppText>
+        ) : null}
         <AppText variant="caption" muted>
           {tx.fee > 0 ? `${t.transaction.fee} ${money.format(tx.fee, from?.currency)} · ` : ''}
           {formatDate(tx.date, lang, false)}

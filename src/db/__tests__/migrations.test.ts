@@ -96,6 +96,42 @@ describe('migrations', () => {
     expect(() => raw.exec("INSERT INTO bank_rates (bank, currency, buy, sell) VALUES ('mcb', 'USD', 0, 2)")).toThrow(/CHECK/);
   });
 
+  it('v4 keeps transactions and starts the rate history from the cache', async () => {
+    const raw = v1Database();
+    // Stop at v3 with cached rates, as on a phone running the previous version.
+    for (let v = 1; v < 3; v++) raw.exec(MIGRATIONS[v]);
+    raw.exec(`
+      PRAGMA user_version = 3;
+      INSERT INTO exchange_rates (currency, rate) VALUES ('USD', 1), ('MGA', 4620.6), ('EUR', 0.925);
+      INSERT INTO exchange_meta (id, base, source, rates_date, fetched_at) VALUES (1, 'USD', 'er-api', '2026-12-11', '2026-12-12T03:25:00Z');
+      INSERT INTO bank_rates (bank, currency, buy, sell) VALUES ('mcb', 'EUR', 4790.73, 5087.07);
+      INSERT INTO bank_rates_meta (bank, rates_date, fetched_at) VALUES ('mcb', '2026-12-11', '2026-12-12T03:25:00Z');
+    `);
+    await migrate(adapter(raw));
+
+    expect(
+      raw.prepare('SELECT id, amount, original_currency, original_amount, rate, rate_date FROM transactions ORDER BY id').all(),
+    ).toEqual([
+      { id: 1, amount: 300000, original_currency: null, original_amount: null, rate: null, rate_date: null },
+      { id: 2, amount: 50000, original_currency: null, original_amount: null, rate: null, rate_date: null },
+    ]);
+    expect(raw.prepare('SELECT * FROM rate_days').all()).toEqual([{ date: '2026-12-11', base: 'USD', fetched_on: '2026-12-12' }]);
+    expect(raw.prepare('SELECT currency, rate FROM rate_history ORDER BY currency').all()).toEqual([
+      { currency: 'EUR', rate: 0.925 },
+      { currency: 'MGA', rate: 4620.6 },
+      { currency: 'USD', rate: 1 },
+    ]);
+    expect(raw.prepare('SELECT * FROM bank_rate_history').all()).toEqual([
+      { bank: 'mcb', date: '2026-12-11', currency: 'EUR', buy: 4790.73, sell: 5087.07 },
+    ]);
+    raw.exec(
+      "INSERT INTO transactions (type, amount, account_id, date, created_at, original_currency, original_amount, rate, rate_date) VALUES ('income', 479073, 1, '2026-12-01', '', 'EUR', 10000, 4790.73, '2026-12-01')",
+    );
+    expect(() =>
+      raw.exec("INSERT INTO transactions (type, amount, account_id, date, created_at, rate) VALUES ('income', 1, 1, '2026-12-01', '', 0)"),
+    ).toThrow(/CHECK/);
+  });
+
   it('keeps foreign keys working after the rebuild', async () => {
     const raw = v1Database();
     await migrate(adapter(raw));
