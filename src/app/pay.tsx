@@ -1,0 +1,116 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Alert } from 'react-native';
+import { AlreadyRecordedError, payOccurrence } from '../db/repository';
+import { DEFAULT_CURRENCY, amountToInput, currencySymbol, minorFactor, parseAmount } from '../domain/money';
+import { recurringAmount } from '../domain/recurring';
+import { formatDate } from '../i18n';
+import { useApp } from '../state/AppProvider';
+import { AppText, Button, Card, Empty, ErrorText, Field, Input, Screen } from '../ui/components';
+import { AccountPicker, DateField } from '../ui/pickers';
+import { space } from '../ui/theme';
+
+/** Pays one occurrence: creates the expense on the chosen account and marks the due date as paid. */
+export default function Pay() {
+  const { t, lang, today, accounts, recurrings, records, fx, money, mutate } = useApp();
+  const router = useRouter();
+  const params = useLocalSearchParams<{
+    recurringId: string;
+    dueDate: string;
+  }>();
+  const recurring = recurrings.find((r) => r.id === Number(params.recurringId));
+  const usable = accounts.filter((a) => !a.archived);
+
+  // null = not edited: the amount follows the currency of the chosen account.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [accountId, setAccountId] = useState<number | null>(
+    recurring?.accountId && usable.some((a) => a.id === recurring.accountId) ? recurring.accountId : (usable[0]?.id ?? null),
+  );
+  const [date, setDate] = useState(today);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  if (!recurring || !params.dueDate)
+    return (
+      <Screen back title="—">
+        {null}
+      </Screen>
+    );
+  if (usable.length === 0) {
+    return (
+      <Screen back title={t.recurring.payTitle(recurring.name)}>
+        <Empty
+          icon="wallet-outline"
+          text={t.transaction.needAccount}
+          action={t.dashboard.createAccount}
+          onAction={() => router.replace('/account')}
+        />
+      </Screen>
+    );
+  }
+  const currency = usable.find((a) => a.id === accountId)?.currency ?? DEFAULT_CURRENCY;
+  const amount = typed ?? amountToInput(recurringAmount(recurring, fx, currency), currency, lang);
+  const alreadyDone = records.some((r) => r.recurringId === recurring.id && r.dueDate === params.dueDate);
+
+  const pay = async () => {
+    const value = parseAmount(amount, currency, lang);
+    if (!value) return setError(t.transaction.errors.amountRequired);
+    if (!accountId) return setError(t.transaction.errors.accountRequired);
+    setSaving(true);
+    try {
+      await mutate((db) =>
+        payOccurrence(db, recurring, params.dueDate, {
+          accountId,
+          date,
+          amount: value,
+          note: recurring.name,
+        }),
+      );
+      router.back();
+    } catch (e) {
+      setSaving(false);
+      if (!(e instanceof AlreadyRecordedError)) console.warn('[arivo] payment not saved', e);
+      Alert.alert(t.common.error, e instanceof AlreadyRecordedError ? t.recurring.alreadyPaid : t.common.unexpected);
+    }
+  };
+
+  return (
+    <Screen back title={t.recurring.payTitle(recurring.name)}>
+      <Card style={{ marginBottom: space.lg }}>
+        <AppText variant="caption" muted>
+          {t.recurring.due}
+        </AppText>
+        <AppText variant="h2">{formatDate(params.dueDate, lang)}</AppText>
+        <AppText variant="caption" muted>
+          {money.format(recurring.amount, recurring.currency)}
+          {recurring.currency !== currency ? ` · ${t.recurring.paidIn(currency)}` : ''}
+        </AppText>
+      </Card>
+      {alreadyDone ? <ErrorText>{t.recurring.alreadyPaid}</ErrorText> : null}
+      <Field label={t.transaction.amount}>
+        <Input
+          large
+          value={amount}
+          onChangeText={setTyped}
+          keyboardType={minorFactor(currency) > 1 ? 'decimal-pad' : 'number-pad'}
+          suffix={currencySymbol(currency)}
+        />
+      </Field>
+      <Field label={t.transaction.account}>
+        <AccountPicker
+          accounts={usable}
+          value={accountId}
+          onChange={(id) => {
+            setAccountId(id);
+            setTyped(null);
+          }}
+        />
+      </Field>
+      <Field label={t.transaction.date}>
+        <DateField value={date} onChange={(d) => d && setDate(d)} />
+      </Field>
+      <ErrorText>{error}</ErrorText>
+      <Button label={t.recurring.pay} icon="checkmark" onPress={pay} loading={saving} disabled={alreadyDone} />
+    </Screen>
+  );
+}

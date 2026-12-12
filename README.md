@@ -1,0 +1,61 @@
+# Arivo
+
+Budget perso hors ligne (Expo SDK 58 · React Native · TypeScript · expo-sqlite · expo-router). FR/EN, multi-devises (MGA par défaut), montants en entiers dans l'unité mineure de chaque devise.
+
+## Lancer
+
+```bash
+npm install
+npx expo start          # puis : a = Android, i = iOS, ou scanner le QR avec Expo Go
+npm run android         # émulateur Android
+```
+
+Expo Go suffit (SQLite, notifications locales, biométrie Android). Face ID iOS demande un build de dev : `npx expo run:ios`.
+
+## Vérifications
+
+```bash
+npm test          # domaine, migrations SQLite (node:sqlite), traductions (vitest)
+npm run typecheck # tsc --noEmit
+npm run lint      # expo lint
+```
+
+## APK Android (release, local)
+
+```bash
+npm run apk       # prebuild + ./gradlew assembleRelease → dist/arivo.apk
+adb install -r dist/arivo.apk
+```
+
+Il faut un JDK 17+ et le SDK Android (`ANDROID_HOME`, par défaut `~/Library/Android/sdk`). `android/` est régénéré à chaque build (CNG) : ne pas le modifier, passer par `app.json` ou `plugins/`.
+
+Signature (`plugins/withReleaseSigning.js`) : la keystore et ses mots de passe restent hors du dépôt, dans `~/.arivo/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sans ce fichier, l'APK est signé avec la keystore de debug. Garder une copie de la keystore : sans elle, impossible de publier une mise à jour.
+
+## Architecture
+
+- `src/domain/` : calculs purs, sans React ni SQLite (soldes, récurrents, prévisions, analytics, historique, export/validation). Tests dans `src/domain/__tests__`.
+- `src/db/` : schéma SQLite + migrations (`PRAGMA user_version`) et repository.
+- `src/state/` : `AppProvider` charge la base, expose données, thème, i18n et `mutate()` (écrit puis recharge).
+- `src/services/` : notifications, sauvegarde (fichiers/partage), PIN/biométrie.
+- `src/ui/` : composants, graphiques SVG, thème clair/sombre. `src/app/` : écrans (expo-router).
+- `src/i18n/` : FR/EN complets (`fr.ts` définit le type, `en.ts` doit le suivre). Un test vérifie que les deux ont les mêmes clés et qu'aucun texte n'est en dur dans `src/app` et `src/ui`.
+- Formatage : `useApp().money` (montants, compact, nombres) selon la langue ; `formatDate`/`formatMonth` dans `src/i18n`.
+
+## Règles métier
+
+- Les soldes sont **dérivés** : solde initial + opérations. Modifier ou supprimer une opération recalcule tout.
+- Transfert : source −(montant + frais), destination +montant. Seuls les frais comptent comme dépense.
+- Récurrents : une échéance n'impacte le solde qu'une fois payée (une opération est créée). La table `occurrence_records` a une clé unique (récurrent, échéance) : pas de double paiement. Supprimer l'opération de paiement remet l'échéance à payer.
+- Les échéances antérieures au mois de création d'un récurrent sont ignorées.
+- Le PIN (haché SHA-256 salé) reste sur l'appareil, il n'est pas inclus dans les sauvegardes JSON.
+- Langue par défaut : la première langue du téléphone parmi FR/EN (sinon FR à Madagascar, EN ailleurs). Choix dans Réglages et au premier lancement.
+
+## Devises et cours de change
+
+- Chaque compte a sa devise (fixée dès qu'il a des opérations). La **devise principale** (Réglages, premier lancement) sert aux totaux, prévisions, stats et au seuil d'alerte (converti au changement).
+- Transfert entre devises : montant débité dans la devise source, **montant reçu** dans la devise destination (proposé au cours du jour, modifiable).
+- Récurrent : n'importe quelle devise ; taux fixe facultatif, sinon cours du jour. Le paiement est saisi dans la devise du compte choisi.
+- Cours : [open.er-api.com](https://open.er-api.com/v6/latest/USD) (gratuit, sans clé, MGA inclus, mis à jour chaque jour), secours [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) (jsDelivr puis Cloudflare Pages). Frankfurter a été écarté : pas de MGA (taux BCE).
+- Cours MCB Madagascar : `https://mcb.mg/webapi/mcb/getforexRate?c=MGA&_=<Date.now()>` (JSON `{ Html }` : tableau achat/vente en Ar pour CHF, EUR, GBP, MUR, USD, ZAR + date JJ/MM/AAAA, parsé dans `src/domain/bank.ts`). Toujours récupérés et affichés (écran Cours de change) ; « Source des conversions » = Marché ou MCB (Réglages et écran Cours). Avec MCB, conversion au cours moyen (achat + vente) / 2, et les devises non cotées par la MCB prennent le cours du marché. Si le site change de format, le parsing échoue proprement et le dernier cache MCB (ou le marché) est gardé.
+- Hors ligne d'abord : cache SQLite (`exchange_rates`, `exchange_meta`, et `bank_rates`, `bank_rates_meta` pour la MCB, migration v3) avec date ; rafraîchi en arrière-plan quand NetInfo dit « connecté » et que le cache a plus de 12 h, ou par le bouton « Actualiser » (écran Cours de change). Avant le premier téléchargement, des cours intégrés (11/12/2026) sont utilisés.
+- Migration v2 : comptes existants en MGA, récurrents EUR/USD gardent leur taux en Ar comme taux fixe, sans perte (testé dans `src/db/__tests__`). Sauvegardes v1 acceptées et converties.

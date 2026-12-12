@@ -1,0 +1,131 @@
+import { isValidISODate } from './dates';
+import { CURRENCY_INFO, DEFAULT_CURRENCY, isCurrency, type NumberLocale } from './money';
+import type { Account, OccurrenceRecord, Recurring, Transaction, TransactionType } from './types';
+
+/** v2: accounts have a currency, transfers a received amount, recurrings an optional fixed rate. */
+export const BACKUP_VERSION = 2;
+
+export interface Backup {
+  app: 'arivo';
+  version: number;
+  exportedAt: string;
+  accounts: Account[];
+  transactions: Transaction[];
+  recurrings: Recurring[];
+  records: OccurrenceRecord[];
+  settings: Record<string, string>;
+}
+
+export interface CSVLabels {
+  /** Column titles: id, date, type, amount, fee, received amount, currency, account, destination, category, note. */
+  header: string[];
+  type: Record<TransactionType, string>;
+  category: (key: string) => string;
+}
+
+/** Spreadsheet conventions: French Excel expects ";" between cells and a decimal comma. */
+const CSV_FORMAT: Record<NumberLocale, { separator: string; decimal: string }> = {
+  fr: { separator: ';', decimal: ',' },
+  en: { separator: ',', decimal: '.' },
+};
+
+function csvCell(value: string | number, separator: string): string {
+  const s = String(value);
+  return s.includes(separator) || /["\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** CSV of transactions, oldest first, with amounts in each account's currency. */
+export function transactionsToCSV(transactions: Transaction[], accounts: Account[], labels: CSVLabels, locale: NumberLocale): string {
+  const { separator, decimal } = CSV_FORMAT[locale];
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const amount = (minor: number, account: Account | undefined) => {
+    const decimals = CURRENCY_INFO[account?.currency ?? DEFAULT_CURRENCY].decimals;
+    return (minor / 10 ** decimals).toFixed(decimals).replace('.', decimal);
+  };
+  const rows = [...transactions]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+    .map((tx) => {
+      const from = byId.get(tx.accountId);
+      const to = tx.toAccountId != null ? byId.get(tx.toAccountId) : undefined;
+      return [
+        tx.id,
+        tx.date,
+        labels.type[tx.type],
+        amount(tx.amount, from),
+        amount(tx.fee, from),
+        tx.type === 'transfer' ? amount(tx.toAmount ?? tx.amount, to) : '',
+        from?.currency ?? '',
+        from?.name ?? '',
+        to?.name ?? '',
+        tx.category ? labels.category(tx.category) : '',
+        tx.note,
+      ]
+        .map((v) => csvCell(v, separator))
+        .join(separator);
+    });
+  return [labels.header.map((h) => csvCell(h, separator)).join(separator), ...rows].join('\n') + '\n';
+}
+
+const isInt = (v: unknown): v is number => Number.isSafeInteger(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+
+/**
+ * Validates a parsed backup file. Returns the backup or throws an Error whose
+ * message explains the first problem found.
+ */
+export function validateBackup(data: unknown): Backup {
+  const fail = (msg: string): never => {
+    throw new Error(msg);
+  };
+  if (!data || typeof data !== 'object') fail('not an object');
+  const b = data as Backup;
+  if (b.app !== 'arivo') fail('not an Arivo backup');
+  if (!isInt(b.version) || b.version > BACKUP_VERSION) fail(`unsupported version ${b.version}`);
+  for (const key of ['accounts', 'transactions', 'recurrings', 'records'] as const) {
+    if (!Array.isArray(b[key])) fail(`missing ${key}`);
+  }
+  if (b.version < 2) upgradeFromV1(b);
+  const accountIds = new Set<number>();
+  for (const a of b.accounts) {
+    if (!isInt(a.id) || !isStr(a.name) || !isInt(a.initialBalance)) fail('invalid account');
+    if (!isCurrency(a.currency)) fail(`invalid currency ${a.currency}`);
+    accountIds.add(a.id);
+  }
+  for (const tx of b.transactions) {
+    if (!isInt(tx.id) || !isInt(tx.amount) || tx.amount < 0 || !isInt(tx.fee)) fail(`invalid transaction ${tx.id}`);
+    if (tx.toAmount != null && (!isInt(tx.toAmount) || tx.toAmount <= 0)) fail(`invalid transaction ${tx.id}`);
+    if (!['income', 'expense', 'transfer'].includes(tx.type)) fail(`invalid transaction type ${tx.type}`);
+    if (!isValidISODate(tx.date)) fail(`invalid date ${tx.date}`);
+    if (!accountIds.has(tx.accountId)) fail(`transaction ${tx.id}: unknown account`);
+    if (tx.type === 'transfer' && (tx.toAccountId == null || !accountIds.has(tx.toAccountId))) {
+      fail(`transaction ${tx.id}: unknown destination account`);
+    }
+  }
+  const recurringIds = new Set<number>();
+  for (const r of b.recurrings) {
+    if (!isInt(r.id) || !isStr(r.name) || !isInt(r.amount) || !isValidISODate(r.startDate)) fail('invalid recurring');
+    if (!isCurrency(r.currency)) fail(`invalid currency ${r.currency}`);
+    if (r.rate != null && (!(r.rate > 0) || !isCurrency(r.rateCurrency))) fail('invalid recurring rate');
+    recurringIds.add(r.id);
+  }
+  for (const rec of b.records) {
+    if (!recurringIds.has(rec.recurringId) || !isValidISODate(rec.dueDate)) fail('invalid occurrence');
+  }
+  if (b.settings != null && typeof b.settings !== 'object') fail('invalid settings');
+  return { ...b, version: BACKUP_VERSION, settings: b.settings ?? {} };
+}
+
+/**
+ * v1 files were Ariary-only: accounts in MGA, transfers without a received amount,
+ * recurring rates expressed in Ariary (1 for MGA recurrings, which means no rate).
+ */
+function upgradeFromV1(b: Backup): void {
+  for (const a of b.accounts ?? []) a.currency = a.currency ?? 'MGA';
+  for (const tx of b.transactions ?? []) tx.toAmount = tx.toAmount ?? null;
+  for (const r of b.recurrings ?? []) {
+    if (r.rateCurrency !== undefined) continue;
+    const foreign = r.currency !== 'MGA' && typeof r.rate === 'number' && r.rate > 0;
+    r.rate = foreign ? r.rate : null;
+    r.rateCurrency = foreign ? 'MGA' : null;
+  }
+}

@@ -1,0 +1,292 @@
+import NetInfo from '@react-native-community/netinfo';
+import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState, useColorScheme } from 'react-native';
+import {
+  loadBankRates,
+  loadRates,
+  loadSnapshot,
+  saveBankRates,
+  saveRates,
+  setSetting as saveSetting,
+  type Snapshot,
+} from '../db/repository';
+import { bankRateTable, mergeRates, type BankRates } from '../domain/bank';
+import { accountBalances, inMainCurrency } from '../domain/balances';
+import { todayISO } from '../domain/dates';
+import { isStale, makeFx, type Fx, type RateTable } from '../domain/fx';
+import { formatCompact, formatMoney, formatNumber, type Currency, type FormatOptions } from '../domain/money';
+import type { ISODate } from '../domain/types';
+import { dictionary, resolveLanguage, type Dictionary, type Language } from '../i18n';
+import { rescheduleReminders } from '../services/notifications';
+import { downloadMcbRates, downloadRates } from '../services/rates';
+import { darkTheme, lightTheme, type Theme } from '../ui/theme';
+import { parseSettings, serializeSetting, type SettingKey, type Settings } from './settings';
+
+/** Formatting bound to the current language and main currency. */
+export interface MoneyFormat {
+  /** Amount in minor units of `currency` (main currency by default). */
+  format: (minor: number, currency?: Currency, opts?: FormatOptions) => string;
+  compact: (minor: number, currency?: Currency) => string;
+  number: (value: number, decimals?: number) => string;
+}
+
+export type RatesStatus = 'idle' | 'loading' | 'error';
+
+interface AppContextValue extends Snapshot {
+  db: SQLiteDatabase;
+  prefs: Settings;
+  /** Current balance of every account, in the account's currency. */
+  balances: Map<number, number>;
+  /** Transactions converted to the main currency, for totals mixing accounts. */
+  mainTransactions: Snapshot['transactions'];
+  /** Some account is not in the main currency, so totals depend on exchange rates. */
+  multiCurrency: boolean;
+  today: ISODate;
+  theme: Theme;
+  t: Dictionary;
+  lang: Language;
+  money: MoneyFormat;
+  /** Conversion to the main currency with the cached exchange rates. */
+  fx: Fx;
+  /** Cached market rates as stored (bundled ones until the first download). */
+  rates: RateTable;
+  ratesStatus: RatesStatus;
+  /** Cached MCB counter rates, null until the first download. */
+  mcb: BankRates | null;
+  mcbStatus: RatesStatus;
+  /** null until NetInfo answers. */
+  online: boolean | null;
+  refreshRates: () => Promise<void>;
+  /** Runs a write against the database, then reloads everything. */
+  mutate: (write: (db: SQLiteDatabase) => Promise<unknown>) => Promise<void>;
+  setSetting: <K extends SettingKey>(key: K, value: Settings[K]) => Promise<void>;
+  /** Changes the main currency; amounts set in it (low budget threshold) are converted. */
+  setMainCurrency: (currency: Currency) => Promise<void>;
+  reload: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+const EMPTY: Snapshot = {
+  accounts: [],
+  transactions: [],
+  recurrings: [],
+  records: [],
+  settings: {},
+};
+
+/** Rates are downloaded again when older than this, as soon as the phone is online. */
+const RATES_MAX_AGE_HOURS = 12;
+/** Minimum delay between two automatic attempts after a failure. */
+const RETRY_MS = 5 * 60_000;
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const db = useSQLiteContext();
+  const scheme = useColorScheme();
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [rates, setRates] = useState<RateTable | null>(null);
+  const [ratesStatus, setRatesStatus] = useState<RatesStatus>('idle');
+  const [mcb, setMcb] = useState<BankRates | null>(null);
+  const [mcbStatus, setMcbStatus] = useState<RatesStatus>('idle');
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [today, setToday] = useState(todayISO);
+
+  const reload = useCallback(async () => {
+    setSnapshot(await loadSnapshot(db));
+  }, [db]);
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([loadSnapshot(db), loadRates(db), loadBankRates(db, 'mcb')]).then(([s, r, m]) => {
+      if (!live) return;
+      setSnapshot(s);
+      setRates(r);
+      setMcb(m);
+    });
+    return () => {
+      live = false;
+    };
+  }, [db]);
+
+  // The date changes while the app sits in the background.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') setToday(todayISO());
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => NetInfo.addEventListener((s) => setOnline(!!s.isConnected && s.isInternetReachable !== false)), []);
+
+  const loading = useRef(false);
+  const refreshRates = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    setRatesStatus('loading');
+    setMcbStatus('loading');
+    // Downloads run in parallel and each source fails on its own. Saves run one
+    // after the other: expo-sqlite cannot nest transactions on one connection.
+    const [market, bank] = await Promise.allSettled([downloadRates(), downloadMcbRates()]);
+    try {
+      if (market.status === 'rejected') throw market.reason;
+      await saveRates(db, market.value);
+      setRates(market.value);
+      setRatesStatus('idle');
+    } catch (e) {
+      console.warn('[arivo] exchange rates not updated', e);
+      setRatesStatus('error');
+    }
+    try {
+      if (bank.status === 'rejected') throw bank.reason;
+      await saveBankRates(db, bank.value);
+      setMcb(bank.value);
+      setMcbStatus('idle');
+    } catch (e) {
+      console.warn('[arivo] MCB rates not updated', e);
+      setMcbStatus('error');
+    }
+    loading.current = false;
+  }, [db]);
+
+  // Offline-first: the cache is always used; it is refreshed in the background
+  // when the phone is online and the rates are old.
+  const lastAttempt = useRef(0);
+  useEffect(() => {
+    if (!online || !rates) return;
+    const now = new Date();
+    const mcbStale = !mcb || isStale(bankRateTable(mcb), now, RATES_MAX_AGE_HOURS);
+    if (!isStale(rates, now, RATES_MAX_AGE_HOURS) && !mcbStale) return;
+    if (Date.now() - lastAttempt.current < RETRY_MS) return;
+    lastAttempt.current = Date.now();
+    void Promise.resolve().then(refreshRates);
+  }, [online, rates, mcb, today, refreshRates]);
+
+  const mutate = useCallback(
+    async (write: (db: SQLiteDatabase) => Promise<unknown>) => {
+      await write(db);
+      await reload();
+    },
+    [db, reload],
+  );
+
+  const setSetting = useCallback(
+    async <K extends SettingKey>(key: K, value: Settings[K]) => {
+      await saveSetting(db, key, serializeSetting(value));
+      await reload();
+    },
+    [db, reload],
+  );
+
+  const data = snapshot ?? EMPTY;
+  const prefs = useMemo(() => parseSettings(data.settings), [data.settings]);
+  const currentCurrency = prefs.currency;
+  const currentThreshold = prefs.lowBudgetThreshold;
+  // MCB rates when chosen and available; currencies MCB does not quote come from the market.
+  const conversionTable = useMemo(
+    () => (rates && prefs.ratesSource === 'mcb' && mcb ? mergeRates(bankRateTable(mcb), rates) : (rates ?? undefined)),
+    [rates, mcb, prefs.ratesSource],
+  );
+  const setMainCurrency = useCallback(
+    async (currency: Currency) => {
+      if (currency === currentCurrency) return;
+      const threshold = makeFx(currency, conversionTable).convert(currentThreshold, currentCurrency);
+      await db.withTransactionAsync(async () => {
+        await saveSetting(db, 'currency', currency);
+        await saveSetting(db, 'lowBudgetThreshold', String(threshold));
+      });
+      await reload();
+    },
+    [db, reload, conversionTable, currentCurrency, currentThreshold],
+  );
+  const lang = resolveLanguage(prefs.language);
+  const t = dictionary(lang);
+  const dark = prefs.theme === 'system' ? scheme !== 'light' : prefs.theme === 'dark';
+  const theme = dark ? darkTheme : lightTheme;
+  const balances = useMemo(() => accountBalances(data.accounts, data.transactions), [data.accounts, data.transactions]);
+  const fx = useMemo(() => makeFx(prefs.currency, conversionTable), [prefs.currency, conversionTable]);
+  const mainTransactions = useMemo(() => inMainCurrency(data.transactions, data.accounts, fx), [data.transactions, data.accounts, fx]);
+  const multiCurrency = data.accounts.some((a) => !a.archived && a.currency !== prefs.currency);
+  const money = useMemo<MoneyFormat>(
+    () => ({
+      format: (minor, currency = prefs.currency, opts) => formatMoney(minor, currency, lang, opts),
+      compact: (minor, currency = prefs.currency) => formatCompact(minor, currency, lang),
+      number: (value, decimals = 0) => formatNumber(value, lang, decimals),
+    }),
+    [prefs.currency, lang],
+  );
+
+  // Keep reminders in sync with recurrings, payments, language and the setting (debounced).
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!snapshot) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      rescheduleReminders(prefs.notifications, snapshot.recurrings, snapshot.records, today, t, money);
+    }, 800);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [snapshot, prefs.notifications, today, t, money]);
+
+  const value = useMemo<AppContextValue | null>(
+    () =>
+      rates && {
+        ...data,
+        db,
+        prefs,
+        balances,
+        mainTransactions,
+        multiCurrency,
+        today,
+        theme,
+        t,
+        lang,
+        money,
+        fx,
+        rates,
+        ratesStatus,
+        mcb,
+        mcbStatus,
+        online,
+        refreshRates,
+        mutate,
+        setSetting,
+        setMainCurrency,
+        reload,
+      },
+    [
+      data,
+      db,
+      prefs,
+      balances,
+      mainTransactions,
+      multiCurrency,
+      today,
+      theme,
+      t,
+      lang,
+      money,
+      fx,
+      rates,
+      ratesStatus,
+      mcb,
+      mcbStatus,
+      online,
+      refreshRates,
+      mutate,
+      setSetting,
+      setMainCurrency,
+      reload,
+    ],
+  );
+
+  if (!snapshot || !value) return null;
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

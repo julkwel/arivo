@@ -1,0 +1,158 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+export const DATABASE_NAME = 'arivo.db';
+
+/**
+ * Each entry migrates the schema from version i to i+1 (stored in PRAGMA user_version).
+ * Never edit a shipped entry: add a new one.
+ */
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('cash','bank','mobile','savings')),
+    color TEXT NOT NULL,
+    initial_balance INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE recurrings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL CHECK (currency IN ('MGA','EUR','USD')),
+    rate REAL NOT NULL CHECK (rate > 0),
+    frequency TEXT NOT NULL CHECK (frequency IN ('weekly','monthly','quarterly','yearly')),
+    start_date TEXT NOT NULL,
+    end_date TEXT,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    category TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    remind_days_before INTEGER NOT NULL DEFAULT 2,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL CHECK (type IN ('income','expense','transfer')),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    fee INTEGER NOT NULL DEFAULT 0 CHECK (fee >= 0),
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    to_account_id INTEGER REFERENCES accounts(id) ON DELETE RESTRICT,
+    category TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    date TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    recurring_id INTEGER REFERENCES recurrings(id) ON DELETE SET NULL,
+    CHECK (type = 'transfer' OR (to_account_id IS NULL AND fee = 0)),
+    CHECK (type <> 'transfer' OR (to_account_id IS NOT NULL AND to_account_id <> account_id))
+  );
+  CREATE INDEX transactions_date ON transactions(date);
+
+  -- Paid or skipped occurrences. The unique key makes a double payment impossible;
+  -- deleting the payment transaction deletes the record, so the occurrence is due again.
+  CREATE TABLE occurrence_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recurring_id INTEGER NOT NULL REFERENCES recurrings(id) ON DELETE CASCADE,
+    due_date TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('paid','skipped')),
+    transaction_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE,
+    UNIQUE (recurring_id, due_date)
+  );
+
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+  // v2: multi-currency. Existing data was all in Ariary, so accounts default to MGA.
+  // recurrings is rebuilt (SQLite cannot drop a CHECK) to allow any currency and an
+  // optional fixed rate; the old Ariary rates of EUR/USD recurrings are kept.
+  `
+  ALTER TABLE accounts ADD COLUMN currency TEXT NOT NULL DEFAULT 'MGA';
+  ALTER TABLE transactions ADD COLUMN to_amount INTEGER CHECK (to_amount IS NULL OR to_amount > 0);
+
+  CREATE TABLE recurrings_v2 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL,
+    rate REAL CHECK (rate IS NULL OR rate > 0),
+    rate_currency TEXT,
+    frequency TEXT NOT NULL CHECK (frequency IN ('weekly','monthly','quarterly','yearly')),
+    start_date TEXT NOT NULL,
+    end_date TEXT,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    category TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    remind_days_before INTEGER NOT NULL DEFAULT 2,
+    created_at TEXT NOT NULL,
+    CHECK ((rate IS NULL) = (rate_currency IS NULL))
+  );
+  INSERT INTO recurrings_v2 (id, name, amount, currency, rate, rate_currency, frequency, start_date, end_date,
+    account_id, category, active, remind_days_before, created_at)
+  SELECT id, name, amount, currency,
+    CASE WHEN currency = 'MGA' THEN NULL ELSE rate END,
+    CASE WHEN currency = 'MGA' THEN NULL ELSE 'MGA' END,
+    frequency, start_date, end_date, account_id, category, active, remind_days_before, created_at
+  FROM recurrings;
+  DROP TABLE recurrings;
+  ALTER TABLE recurrings_v2 RENAME TO recurrings;
+
+  -- Last downloaded exchange rates: units of each currency for one unit of base.
+  CREATE TABLE exchange_rates (
+    currency TEXT PRIMARY KEY,
+    rate REAL NOT NULL CHECK (rate > 0)
+  );
+  CREATE TABLE exchange_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    base TEXT NOT NULL,
+    source TEXT NOT NULL,
+    rates_date TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+  );
+
+  -- People who already use the app skip the onboarding.
+  INSERT INTO settings (key, value) SELECT 'onboarded', '1' WHERE EXISTS (SELECT 1 FROM accounts);
+  `,
+  // v3: bank counter rates (MCB), in Ariary for one unit of each currency.
+  `
+  CREATE TABLE bank_rates (
+    bank TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    buy REAL NOT NULL CHECK (buy > 0),
+    sell REAL NOT NULL CHECK (sell > 0),
+    PRIMARY KEY (bank, currency)
+  );
+  CREATE TABLE bank_rates_meta (
+    bank TEXT PRIMARY KEY,
+    rates_date TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+  );
+  `,
+];
+
+export async function migrate(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync('PRAGMA journal_mode = WAL;');
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  let version = row?.user_version ?? 0;
+  // Rebuilding a table with foreign keys on would cascade the implicit DELETE of
+  // DROP TABLE to payments and records: keep them off while migrating (the pragma
+  // has no effect inside a transaction) and check integrity before committing.
+  await db.execAsync('PRAGMA foreign_keys = OFF;');
+  try {
+    while (version < MIGRATIONS.length) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(MIGRATIONS[version]);
+        const broken = await db.getAllAsync('PRAGMA foreign_key_check');
+        if (broken.length) throw new Error(`migration ${version + 1} breaks foreign keys`);
+        await db.execAsync(`PRAGMA user_version = ${version + 1}`);
+      });
+      version++;
+    }
+  } finally {
+    await db.execAsync('PRAGMA foreign_keys = ON;');
+  }
+}

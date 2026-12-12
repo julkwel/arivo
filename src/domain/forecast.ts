@@ -1,0 +1,100 @@
+import { accountBalances, countedAccounts, totalBalance, type BalanceScope } from './balances';
+import { addDays, daysBetween, endOfMonth } from './dates';
+import type { Fx } from './fx';
+import { recurringAmount, unpaidUntil } from './recurring';
+import type { Account, ISODate, Occurrence, OccurrenceRecord, Recurring, Transaction } from './types';
+
+export type Alert =
+  | { kind: 'overdue'; count: number; amount: number }
+  | { kind: 'dueSoon'; occurrence: Occurrence; days: number }
+  | { kind: 'negativeProjection'; amount: number }
+  | { kind: 'lowDailyBudget'; amount: number }
+  | { kind: 'negativeAccount'; account: Account; balance: number };
+
+export interface ForecastInput {
+  accounts: Account[];
+  transactions: Transaction[];
+  recurrings: Recurring[];
+  records: OccurrenceRecord[];
+  today: ISODate;
+  scope: BalanceScope;
+  /** Daily budget under this amount raises an alert. */
+  lowBudgetThreshold: number;
+  /** Payments due within this many days raise an alert. */
+  dueSoonDays: number;
+  fx: Fx;
+}
+
+/** Every amount is in the main currency (`fx.main`), except account balances in alerts. */
+export interface Forecast {
+  balance: number;
+  /** Unpaid fixed expenses (overdue + upcoming) until the end of the month. */
+  pending: Occurrence[];
+  pendingTotal: number;
+  /** Balance at the end of the month once pending fixed expenses are paid. */
+  projectedEndOfMonth: number;
+  /** Days left in the month, today included. */
+  daysLeft: number;
+  /** What can be spent per day until the end of the month, never negative. */
+  dailyBudget: number;
+  nextPayment: Occurrence | null;
+  /** Days until the next unpaid payment (0 = today, negative = overdue). */
+  daysToNextPayment: number | null;
+  alerts: Alert[];
+}
+
+/** Whether a recurring is debited from an account counted in the total. */
+function isCounted(r: Recurring, counted: Set<number>): boolean {
+  return r.accountId == null || counted.has(r.accountId);
+}
+
+export function computeForecast(input: ForecastInput): Forecast {
+  const { accounts, transactions, recurrings, records, today, scope, fx } = input;
+  const balances = accountBalances(accounts, transactions);
+  const balance = totalBalance(accounts, balances, scope, fx);
+  const counted = new Set(countedAccounts(accounts, scope).map((a) => a.id));
+
+  const monthEnd = endOfMonth(today);
+  const pending = unpaidUntil(recurrings, records, today, monthEnd).filter((o) => isCounted(o.recurring, counted));
+  const pendingTotal = pending.reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
+  const projectedEndOfMonth = balance - pendingTotal;
+  const daysLeft = daysBetween(today, monthEnd) + 1;
+  const dailyBudget = Math.max(0, Math.floor(projectedEndOfMonth / daysLeft));
+
+  // The next payment may fall after the end of the month.
+  const horizon = unpaidUntil(recurrings, records, today, addDays(today, 400));
+  const nextPayment = horizon[0] ?? null;
+  const daysToNextPayment = nextPayment ? daysBetween(today, nextPayment.dueDate) : null;
+
+  const alerts: Alert[] = [];
+  const overdue = pending.filter((o) => o.status === 'overdue');
+  if (overdue.length) {
+    alerts.push({
+      kind: 'overdue',
+      count: overdue.length,
+      amount: overdue.reduce((s, o) => s + recurringAmount(o.recurring, fx), 0),
+    });
+  }
+  for (const o of horizon) {
+    const days = daysBetween(today, o.dueDate);
+    if (days >= 0 && days <= input.dueSoonDays) alerts.push({ kind: 'dueSoon', occurrence: o, days });
+  }
+  if (projectedEndOfMonth < 0) alerts.push({ kind: 'negativeProjection', amount: projectedEndOfMonth });
+  else if (counted.size > 0 && dailyBudget < input.lowBudgetThreshold) alerts.push({ kind: 'lowDailyBudget', amount: dailyBudget });
+  for (const a of accounts) {
+    const b = balances.get(a.id) ?? 0;
+    if (!a.archived && b < 0) alerts.push({ kind: 'negativeAccount', account: a, balance: b });
+  }
+
+  return {
+    balance,
+    pending,
+    pendingTotal,
+    projectedEndOfMonth,
+    daysLeft,
+    dailyBudget,
+    nextPayment,
+    daysToNextPayment,
+    alerts,
+  };
+}

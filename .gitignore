@@ -31,7 +31,16 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
 .env*.local
+
+# signing (keystores live in ~/.arivo, outside the repo)
+*.keystore
+signing.properties
+package.json.prebuild-backup
+
+# chat uploads
+.boubou/
 
 # typescript
 *.tsbuildinfo
