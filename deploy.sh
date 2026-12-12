@@ -45,7 +45,7 @@ fi
 
 if [ -n "$web" ]; then
   # No --delete: pages still open (or cached by the service worker) may load older chunks.
-  rsync -rlt --chmod=D755,F644 "$web/" "$HOST:$WEB_DIR/"
+  COPYFILE_DISABLE=1 tar -C "$web" -cf - . | ssh "$HOST" "tar -C $WEB_DIR -xf - --no-same-owner && chmod -R u=rwX,go=rX $WEB_DIR"
   ssh "$HOST" "grep -o 'entry-[0-9a-f]*' $WEB_DIR/index.html"
   curl -s -o /dev/null -w "https://arivo.evolueoo.com/app/ -> %{http_code}\n" https://arivo.evolueoo.com/app/
 fi

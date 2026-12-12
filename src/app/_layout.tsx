@@ -2,7 +2,8 @@ import { Stack } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DATABASE_NAME, migrate } from '../db/schema';
 import { configureNotifications } from '../services/notifications';
@@ -53,10 +54,33 @@ function Navigator() {
   );
 }
 
+/**
+ * Web only: right after a reload, the previous page's SQLite worker can still hold the database
+ * file for a moment (OPFS access handle), so opening it fails; the provider is remounted to retry.
+ */
+function useWebDatabaseRetry() {
+  const [attempt, setAttempt] = useState(0);
+  const pending = useRef(false);
+  const onError = useCallback(
+    (e: Error) => {
+      if (attempt >= 20) throw e;
+      if (pending.current) return;
+      pending.current = true;
+      setTimeout(() => {
+        pending.current = false;
+        setAttempt((a) => a + 1);
+      }, 250);
+    },
+    [attempt],
+  );
+  return Platform.OS === 'web' ? { key: attempt, onError } : { key: 0, onError: undefined };
+}
+
 export default function RootLayout() {
+  const retry = useWebDatabaseRetry();
   return (
     <SafeAreaProvider>
-      <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrate}>
+      <SQLiteProvider key={retry.key} databaseName={DATABASE_NAME} onInit={migrate} onError={retry.onError}>
         <AppProvider>
           <LockProvider>
             <Navigator />

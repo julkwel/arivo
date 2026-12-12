@@ -50,7 +50,7 @@ PWA restreinte pour iPhone (Safari › Partager › Sur l'écran d'accueil), mê
 
 ```bash
 npm run build:web     # export Expo web dans dist/web, préfixe /app (app.config.js, seulement pour le web)
-./deploy.sh --web     # rsync de dist/web vers /var/www/arivo-web sur le VPS
+./deploy.sh --web     # copie dist/web (tar) vers /var/www/arivo-web sur le VPS
 ```
 
 - SQLite dans le navigateur (expo-sqlite, WebAssembly + OPFS) : il faut une page isolée, d'où les en-têtes COOP/COEP sur `/app` dans le vhost (et dans `metro.config.js` pour `npx expo start --web`). Les données restent dans le stockage de Safari : sauvegarde JSON conseillée.
