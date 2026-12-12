@@ -63,6 +63,10 @@
           <span class="cta-sep" aria-hidden="true"></span>
           <span class="cta-text">Télécharger l'APK</span>
         </a>
+        <p class="downloads" id="downloads" hidden>
+          <span class="downloads-count" id="downloads-count"></span>
+          <span class="downloads-label" id="downloads-label">téléchargements</span>
+        </p>
         <span class="spark" aria-hidden="true"><i></i><i></i><i></i></span>
       </div>
       <p class="cta-note">Android · gratuit · ≈ 90 Mo · vos données restent sur votre téléphone</p>
@@ -79,5 +83,20 @@
   </main>
 
   <footer class="foot">Arivo · budget hors ligne · données stockées uniquement sur votre téléphone.</footer>
+
+  <script>
+    // Complete APK downloads, counted on the server (server/download-counter.py).
+    // Stays hidden when the count is missing or zero.
+    fetch('/downloads.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const n = data && Number(data.count);
+        if (!Number.isInteger(n) || n < 1) return;
+        document.getElementById('downloads-count').textContent = new Intl.NumberFormat('fr-FR').format(n);
+        document.getElementById('downloads-label').textContent = n > 1 ? 'téléchargements' : 'téléchargement';
+        document.getElementById('downloads').hidden = false;
+      })
+      .catch(() => {});
+  </script>
 </body>
 </html>

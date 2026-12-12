@@ -51,3 +51,6 @@ package.json.prebuild-backup
 
 # landing: the APK is copied there for hosting, too heavy for git
 landing/arivo.apk
+
+# python (server/)
+__pycache__/

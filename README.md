@@ -42,6 +42,8 @@ Page statique dans `landing/` (HTML/CSS, sans build). Sur le VPS, `/var/www/ariv
 ./deploy.sh --apk dist/arivo.apk   # met aussi l'APK à jour
 ```
 
+Compteur de téléchargements (affiché à côté du bouton) : Apache envoie chaque requête `/arivo.apk` à `server/download-counter.py` (CustomLog en pipe dans le vhost). Seuls comptent les téléchargements complets : GET, 200, connexion non coupée (`%X`), octets envoyés ≥ taille ; pas les HEAD, plages (206), coupures ni robots (aperçus de liens, crawlers). Le total est dans `/var/www/arivo-files/downloads.json` (hors du clone, sans IP), servi sous `/downloads.json`. Après une modification du script : `systemctl reload apache2` sur le VPS. Tests : `python3 -m unittest discover server`.
+
 ## Architecture
 
 - `src/domain/` : calculs purs, sans React ni SQLite (soldes, récurrents, prévisions, analytics, historique, export/validation). Tests dans `src/domain/__tests__`.

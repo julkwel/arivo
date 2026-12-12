@@ -223,6 +223,34 @@ body {
   background: rgba(255, 255, 255, 0.5);
 }
 
+.downloads {
+  display: flex;
+  flex-direction: column;
+  padding-left: 18px;
+  border-left: 4px solid var(--yellow);
+  color: var(--navy);
+  line-height: 1.1;
+}
+
+.downloads[hidden] {
+  display: none;
+}
+
+.downloads-count {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.downloads-label {
+  margin-top: 4px;
+  font-size: 13px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .spark {
   position: relative;
   width: 46px;
@@ -348,6 +376,11 @@ body {
     justify-content: center;
   }
 
+  .cta-row {
+    flex-wrap: wrap;
+    row-gap: 14px;
+  }
+
   .features {
     margin-left: auto;
     margin-right: auto;
@@ -426,6 +459,17 @@ body {
 
   .cta-row {
     margin-top: 34px;
+  }
+
+  .downloads {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    padding-left: 12px;
+  }
+
+  .downloads-count {
+    font-size: 24px;
   }
 
   .cta {
