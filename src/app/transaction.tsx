@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
-import { deleteTransaction, insertTransaction, updateTransaction } from '../db/repository';
+import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, View } from 'react-native';
+import { deleteTransaction, getInvoiceImage, insertTransaction, updateTransaction } from '../db/repository';
 import { balanceAfterSave } from '../domain/balances';
 import { convertAtRate, defaultRate, parseRate, rateDecimals, rateToInput } from '../domain/foreign';
 import { rateBetween } from '../domain/fx';
@@ -16,7 +16,7 @@ import { space } from '../ui/theme';
 import { alert } from '../ui/alert';
 
 export default function TransactionForm() {
-  const { t, theme, lang, today, accounts, balances, transactions, recurrings, fx, money, mutate, prefs, rateHistory, ensureRatesOn } =
+  const { t, theme, lang, today, db, accounts, balances, transactions, recurrings, fx, money, mutate, prefs, rateHistory, ensureRatesOn } =
     useApp();
   const router = useRouter();
   const params = useLocalSearchParams<{
@@ -55,6 +55,7 @@ export default function TransactionForm() {
   const [date, setDate] = useState(existing?.date ?? today);
   const [error, setError] = useState<DraftError | null>(null);
   const [saving, setSaving] = useState(false);
+  const [invoice, setInvoice] = useState<string | null>(null);
 
   const currency = currencyOf(accountId);
   const toCurrency = currencyOf(toAccountId);
@@ -203,6 +204,15 @@ export default function TransactionForm() {
             { value: 'transfer', label: t.types.transfer },
           ]}
         />
+        {!existing && type === 'expense' ? (
+          <Button
+            label={t.scan.button}
+            icon="scan-outline"
+            kind="secondary"
+            onPress={() => router.replace('/scan')}
+            style={{ marginTop: space.md }}
+          />
+        ) : null}
         {recurring ? (
           <Card style={{ marginTop: space.md }}>
             <AppText variant="caption" muted>
@@ -345,9 +355,28 @@ export default function TransactionForm() {
 
         <ErrorText>{error ? t.transaction.errors[error] : null}</ErrorText>
         <Button label={t.common.save} onPress={save} loading={saving} />
+        {existing?.invoiceId ? (
+          <Button
+            label={t.scan.viewInvoice}
+            kind="secondary"
+            icon="receipt-outline"
+            onPress={async () => setInvoice(await getInvoiceImage(db, existing.invoiceId!))}
+            style={{ marginTop: space.md }}
+          />
+        ) : null}
         {existing ? (
           <Button label={t.common.delete} kind="danger" icon="trash-outline" onPress={remove} style={{ marginTop: space.md }} />
         ) : null}
+        <Modal visible={invoice != null} transparent animationType="fade" onRequestClose={() => setInvoice(null)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t.common.close}
+            style={{ flex: 1, backgroundColor: '#000000E6', padding: space.md }}
+            onPress={() => setInvoice(null)}
+          >
+            {invoice ? <Image source={{ uri: invoice }} style={{ flex: 1 }} resizeMode="contain" /> : null}
+          </Pressable>
+        </Modal>
       </Screen>
     </KeyboardAvoidingView>
   );

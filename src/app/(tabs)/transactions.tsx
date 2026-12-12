@@ -87,6 +87,8 @@ export default function History() {
         <AppText variant="title" style={{ flex: 1 }}>
           {t.history.title}
         </AppText>
+        <IconButton icon="scan-outline" label={t.scan.button} onPress={() => router.push('/scan')} />
+        <View style={{ width: space.sm }} />
         <IconButton
           icon={showFilters ? 'options' : 'options-outline'}
           color={active ? theme.accentText : undefined}

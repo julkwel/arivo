@@ -1,5 +1,5 @@
 // Arivo web app (iPhone PWA): opens offline once visited.
-// Pages: network first, cached copy when offline. Hashed bundles and assets: cache first.
+// Pages: network first, cached copy when offline. Hashed bundles, assets and the OCR engine: cache first.
 // Exchange rate requests (other sites, /app/mcb-rates) are never cached here.
 const CACHE = 'arivo-web-v1';
 const SHELL = '/app/';
@@ -52,7 +52,12 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // Every route is the same single page.
     event.respondWith(networkFirst(request, SHELL));
-  } else if (url.pathname.startsWith('/app/_expo/static/') || url.pathname.startsWith('/app/assets/')) {
+  } else if (
+    url.pathname.startsWith('/app/_expo/static/') ||
+    url.pathname.startsWith('/app/assets/') ||
+    // Invoice scanning engine (Tesseract): fetched once, then read from the cache offline.
+    url.pathname.startsWith('/app/ocr/')
+  ) {
     event.respondWith(cacheFirst(request));
   } else {
     event.respondWith(networkFirst(request));

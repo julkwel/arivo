@@ -1,15 +1,16 @@
 import { isValidISODate } from './dates';
 import type { Loan, LoanRepayment } from './loans';
 import { CURRENCY_INFO, DEFAULT_CURRENCY, isCurrency, type NumberLocale } from './money';
-import type { Account, OccurrenceRecord, Recurring, Transaction, TransactionType } from './types';
+import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, TransactionType } from './types';
 
 /**
  * v2: accounts have a currency, transfers a received amount, recurrings an optional fixed rate.
  * v3: incomes and expenses may keep the foreign amount typed and its rate.
  * v4: loans and their repayments.
  * v5: recurring transfers (recurrings have a kind and a destination account).
+ * v6: photos of scanned invoices kept by the user, linked from their expenses.
  */
-export const BACKUP_VERSION = 5;
+export const BACKUP_VERSION = 6;
 
 export interface Backup {
   app: 'arivo';
@@ -21,6 +22,7 @@ export interface Backup {
   records: OccurrenceRecord[];
   loans: Loan[];
   loanRepayments: LoanRepayment[];
+  invoices: Invoice[];
   settings: Record<string, string>;
 }
 
@@ -99,6 +101,15 @@ export function validateBackup(data: unknown): Backup {
     if (!isCurrency(a.currency)) fail(`invalid currency ${a.currency}`);
     accountIds.add(a.id);
   }
+  // Files before v6 have no invoice photos.
+  b.invoices ??= [];
+  if (!Array.isArray(b.invoices)) fail('invalid invoices');
+  const invoiceIds = new Set<number>();
+  for (const i of b.invoices) {
+    if (!isInt(i.id) || !isStr(i.image) || !i.image.startsWith('data:image/')) fail('invalid invoice');
+    i.createdAt ??= '';
+    invoiceIds.add(i.id);
+  }
   for (const tx of b.transactions) {
     if (!isInt(tx.id) || !isInt(tx.amount) || tx.amount < 0 || !isInt(tx.fee)) fail(`invalid transaction ${tx.id}`);
     if (tx.toAmount != null && (!isInt(tx.toAmount) || tx.toAmount <= 0)) fail(`invalid transaction ${tx.id}`);
@@ -112,6 +123,8 @@ export function validateBackup(data: unknown): Backup {
     tx.originalAmount ??= null;
     tx.rate ??= null;
     tx.rateDate ??= null;
+    tx.invoiceId ??= null;
+    if (tx.invoiceId != null && !invoiceIds.has(tx.invoiceId)) fail(`transaction ${tx.id}: unknown invoice`);
     if (
       tx.originalCurrency != null &&
       (!isCurrency(tx.originalCurrency) ||

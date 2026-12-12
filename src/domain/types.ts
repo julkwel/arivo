@@ -54,6 +54,15 @@ export interface Transaction {
   rate: number | null;
   /** Publication day of the rates used; null when the rate was typed by hand. */
   rateDate: ISODate | null;
+  /** Photo of the scanned invoice the expense comes from, when the user kept it. */
+  invoiceId?: number | null;
+}
+
+/** Photo of a scanned invoice (downscaled JPEG data URI). */
+export interface Invoice {
+  id: number;
+  image: string;
+  createdAt: string;
 }
 
 export type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';

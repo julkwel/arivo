@@ -204,6 +204,16 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE recurrings ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense','transfer'));
   ALTER TABLE recurrings ADD COLUMN to_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
   `,
+  // v7: photo of a scanned invoice, kept only when the user asks (downscaled JPEG data URI),
+  // shared by the expenses created from it. Existing transactions have none.
+  `
+  CREATE TABLE invoices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    image TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  ALTER TABLE transactions ADD COLUMN invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL;
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

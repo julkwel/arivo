@@ -48,6 +48,7 @@ package.json.prebuild-backup
 # generated native folders
 /ios
 /android
+modules/*/android/build/
 
 # landing: the APK is copied there for hosting, too heavy for git
 landing/arivo.apk

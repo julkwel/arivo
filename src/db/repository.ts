@@ -7,7 +7,7 @@ import { BACKUP_VERSION, type Backup } from '../domain/exchange';
 import { BUNDLED_RATES, type RateTable } from '../domain/fx';
 import { isCurrency, type Currency } from '../domain/money';
 import { loanInterest, type Loan, type LoanDraft, type LoanRepayment, type RepaymentDraft } from '../domain/loans';
-import type { Account, ISODate, OccurrenceRecord, Recurring, Transaction } from '../domain/types';
+import type { Account, ISODate, Invoice, OccurrenceRecord, Recurring, Transaction } from '../domain/types';
 import type { TransactionDraft } from '../domain/validation';
 
 // Row shapes as stored in SQLite (snake_case, booleans as 0/1).
@@ -40,6 +40,7 @@ interface TransactionRow {
   original_amount: number | null;
   rate: number | null;
   rate_date: string | null;
+  invoice_id: number | null;
 }
 
 interface RecurringRow {
@@ -121,6 +122,7 @@ const toTransaction = (r: TransactionRow): Transaction => ({
   originalAmount: r.original_amount,
   rate: r.rate,
   rateDate: r.rate_date,
+  invoiceId: r.invoice_id,
 });
 
 const toRecurring = (r: RecurringRow): Recurring => ({
@@ -271,7 +273,7 @@ export async function deleteAccount(db: SQLiteDatabase, id: number): Promise<voi
 export async function insertTransaction(db: SQLiteDatabase, t: TransactionDraft): Promise<number> {
   const r = await db.runAsync(
     `INSERT INTO transactions (type, amount, fee, to_amount, account_id, to_account_id, category, note, date, created_at, recurring_id,
-     original_currency, original_amount, rate, rate_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     original_currency, original_amount, rate, rate_date, invoice_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     t.type,
     t.amount,
     t.fee,
@@ -287,8 +289,29 @@ export async function insertTransaction(db: SQLiteDatabase, t: TransactionDraft)
     t.originalAmount,
     t.rate,
     t.rateDate,
+    t.invoiceId ?? null,
   );
   return r.lastInsertRowId;
+}
+
+/**
+ * Saves the expenses read from a scanned invoice, all or none, with the invoice's photo
+ * when the user keeps it.
+ */
+export async function insertScannedExpenses(db: SQLiteDatabase, drafts: TransactionDraft[], image: string | null): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const invoiceId = image ? (await db.runAsync('INSERT INTO invoices (image, created_at) VALUES (?, ?)', image, now())).lastInsertRowId : null;
+    for (const d of drafts) await insertTransaction(db, { ...d, invoiceId });
+  });
+}
+
+export async function getInvoiceImage(db: SQLiteDatabase, id: number): Promise<string | null> {
+  return (await db.getFirstAsync<{ image: string }>('SELECT image FROM invoices WHERE id = ?', id))?.image ?? null;
+}
+
+/** An invoice photo goes with the last expense that used it. */
+async function pruneInvoices(db: SQLiteDatabase): Promise<void> {
+  await db.runAsync('DELETE FROM invoices WHERE id NOT IN (SELECT invoice_id FROM transactions WHERE invoice_id IS NOT NULL)');
 }
 
 export async function updateTransaction(db: SQLiteDatabase, id: number, t: TransactionDraft): Promise<void> {
@@ -328,6 +351,7 @@ async function removeTransaction(db: SQLiteDatabase, id: number): Promise<void> 
     id,
   );
   await db.runAsync('DELETE FROM transactions WHERE id = ?', id);
+  await pruneInvoices(db);
 }
 
 // Recurrings
@@ -716,11 +740,13 @@ const LOCAL_ONLY_SETTINGS = ['pinHash', 'pinSalt', 'biometrics'];
 export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
   const s = await loadSnapshot(db);
   const settings = Object.fromEntries(Object.entries(s.settings).filter(([k]) => !LOCAL_ONLY_SETTINGS.includes(k)));
+  const invoices = await db.getAllAsync<{ id: number; image: string; created_at: string }>('SELECT * FROM invoices ORDER BY id');
   return {
     app: 'arivo',
     version: BACKUP_VERSION,
     exportedAt: now(),
     ...s,
+    invoices: invoices.map((i): Invoice => ({ id: i.id, image: i.image, createdAt: i.created_at })),
     settings,
   };
 }
@@ -729,8 +755,11 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
 export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM recurrings; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
+      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
     );
+    for (const i of b.invoices) {
+      await db.runAsync('INSERT INTO invoices (id, image, created_at) VALUES (?, ?, ?)', i.id, i.image, i.createdAt);
+    }
     for (const l of b.loans) {
       await db.runAsync(
         `INSERT INTO loans (id, borrower, principal, interest_rate, currency, start_date, due_date, note, created_at)
@@ -796,8 +825,8 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
     for (const t of b.transactions) {
       await db.runAsync(
         `INSERT INTO transactions (id, type, amount, fee, to_amount, account_id, to_account_id, category, note, date,
-         created_at, recurring_id, original_currency, original_amount, rate, rate_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         created_at, recurring_id, original_currency, original_amount, rate, rate_date, invoice_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         t.id,
         t.type,
         t.amount,
@@ -814,6 +843,7 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
         t.originalAmount,
         t.rate,
         t.rateDate,
+        t.invoiceId ?? null,
       );
     }
     for (const rec of b.records) {

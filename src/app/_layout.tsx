@@ -39,6 +39,7 @@ function Navigator() {
           <Stack.Screen name="account" options={modal} />
           <Stack.Screen name="recurring-form" options={modal} />
           <Stack.Screen name="pay" options={modal} />
+          <Stack.Screen name="scan" options={modal} />
           <Stack.Screen name="pin" options={modal} />
           <Stack.Screen name="loan-form" options={modal} />
           <Stack.Screen name="repayment" options={modal} />

@@ -1,0 +1,6 @@
+{
+  "name": "invoice-ocr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Text recognition of invoice photos on the device (ML Kit, bundled Latin model: no download, no network)."
+}

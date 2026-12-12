@@ -1,0 +1,18 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.arivo'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.invoiceocr"
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  // Bundled model (in the APK): recognition works offline from the first launch, unlike
+  // play-services-mlkit-text-recognition which downloads its model through Google Play.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

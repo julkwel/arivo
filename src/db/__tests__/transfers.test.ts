@@ -1,4 +1,4 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { describe, expect, it } from 'vitest';
 import { accountBalances } from '../../domain/balances';
@@ -14,32 +14,9 @@ import {
   type RecurringDraft,
 } from '../repository';
 import { MIGRATIONS, migrate } from '../schema';
+import { adapter } from './sqlite';
 
 const fx = makeFx('MGA');
-
-/** The expo-sqlite surface used by the repository, backed by Node's SQLite. */
-function adapter(raw: DatabaseSync): SQLiteDatabase {
-  const db = {
-    execAsync: async (sql: string) => raw.exec(sql),
-    getFirstAsync: async (sql: string, ...args: SQLInputValue[]) => raw.prepare(sql).get(...args) ?? null,
-    getAllAsync: async (sql: string, ...args: SQLInputValue[]) => raw.prepare(sql).all(...args),
-    runAsync: async (sql: string, ...args: SQLInputValue[]) => {
-      const r = raw.prepare(sql).run(...args);
-      return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) };
-    },
-    withTransactionAsync: async (fn: () => Promise<void>) => {
-      raw.exec('BEGIN');
-      try {
-        await fn();
-        raw.exec('COMMIT');
-      } catch (e) {
-        raw.exec('ROLLBACK');
-        throw e;
-      }
-    },
-  };
-  return db as unknown as SQLiteDatabase;
-}
 
 async function setup() {
   const raw = new DatabaseSync(':memory:');

@@ -53,7 +53,15 @@
         }
       ],
       "./plugins/withReleaseSigning",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Arivo utilise l'appareil photo pour scanner vos factures. La photo est lue sur le téléphone et n'est envoyée nulle part.",
+          "photosPermission": "Arivo lit l'image d'une facture choisie pour en créer les dépenses.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "scheme": "arivo",
     "backgroundColor": "#141414",
