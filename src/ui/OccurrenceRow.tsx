@@ -28,20 +28,29 @@ export function StatusBadge({ status }: { status: Occurrence['status'] }) {
   );
 }
 
-/** One due date of a recurring expense, with pay / skip / undo actions. */
+/**
+ * One due date of a recurring expense, with pay / skip / undo actions. A recurring
+ * transfer is made automatically on its due date: it can be skipped beforehand, and
+ * only made by hand when it could not be made (missing or archived account).
+ */
 export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: Occurrence; actions?: boolean }) {
-  const { theme, t, lang, today, mutate, money, fx } = useApp();
+  const { theme, t, lang, today, accounts, mutate, money, fx } = useApp();
   const router = useRouter();
+  const transfer = o.recurring.kind === 'transfer';
   const cat = findCategory(o.recurring.category);
+  const icon: IconName = transfer ? 'swap-horizontal' : (cat.icon as IconName);
+  const iconColor = o.status === 'overdue' ? theme.expense : transfer ? theme.transfer : cat.color;
+  const accountName = (id: number | null) => accounts.find((a) => a.id === id)?.name ?? '—';
   const days = daysBetween(today, o.dueDate);
   const unpaid = o.status === 'upcoming' || o.status === 'overdue';
+  const canPay = unpaid && (!transfer || o.status === 'overdue');
 
   const skip = () => mutate((db) => skipOccurrence(db, o.recurring.id, o.dueDate));
   const undo = () => {
     if (!o.record) return;
     const run = () => mutate((db) => resetOccurrence(db, o.record!));
     if (o.record.status === 'paid') {
-      alert(t.recurring.undo, t.recurring.undoConfirm, [
+      alert(t.recurring.undo, transfer ? t.recurring.undoTransferConfirm : t.recurring.undoConfirm, [
         { text: t.common.cancel, style: 'cancel' },
         { text: t.common.confirm, style: 'destructive', onPress: run },
       ]);
@@ -64,7 +73,7 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
           })
         }
       >
-        <IconBadge icon={cat.icon as IconName} color={o.status === 'overdue' ? theme.expense : cat.color} />
+        <IconBadge icon={icon} color={iconColor} />
         <View style={{ flex: 1, gap: 3 }}>
           <AppText variant="bodyStrong" numberOfLines={1}>
             {o.recurring.name}
@@ -76,6 +85,12 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
               {unpaid ? ` · ${t.forecast.inDays(days)}` : ''}
             </AppText>
           </View>
+          {transfer ? (
+            <AppText variant="caption" muted numberOfLines={1}>
+              {accountName(o.recurring.accountId)} → {accountName(o.recurring.toAccountId)}
+              {o.status === 'upcoming' ? ` · ${t.recurring.automatic}` : ''}
+            </AppText>
+          ) : null}
         </View>
       </Pressable>
       <View style={{ alignItems: 'flex-end', gap: 6 }}>
@@ -92,19 +107,21 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
             {unpaid ? (
               <>
                 <SmallButton label={t.recurring.skip} onPress={skip} />
-                <SmallButton
-                  label={t.recurring.pay}
-                  primary
-                  onPress={() =>
-                    router.push({
-                      pathname: '/pay',
-                      params: {
-                        recurringId: o.recurring.id,
-                        dueDate: o.dueDate,
-                      },
-                    })
-                  }
-                />
+                {canPay ? (
+                  <SmallButton
+                    label={t.recurring.pay}
+                    primary
+                    onPress={() =>
+                      router.push({
+                        pathname: '/pay',
+                        params: {
+                          recurringId: o.recurring.id,
+                          dueDate: o.dueDate,
+                        },
+                      })
+                    }
+                  />
+                ) : null}
               </>
             ) : (
               <SmallButton label={t.recurring.undo} onPress={undo} />

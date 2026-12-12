@@ -42,6 +42,7 @@ export function tx(p: Partial<Transaction> & Pick<Transaction, 'type' | 'amount'
 export function recurring(p: Partial<Recurring> = {}): Recurring {
   return {
     id: nextId++,
+    kind: 'expense',
     name: 'Loyer',
     amount: 300000,
     currency: 'MGA',
@@ -51,6 +52,7 @@ export function recurring(p: Partial<Recurring> = {}): Recurring {
     startDate: '2026-01-05',
     endDate: null,
     accountId: null,
+    toAccountId: null,
     category: 'housing',
     active: true,
     remindDaysBefore: 2,

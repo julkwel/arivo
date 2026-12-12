@@ -1,14 +1,16 @@
 import type { Fx } from './fx';
 import type { Account, ISODate, Transaction } from './types';
 
+type Movement = Pick<Transaction, 'type' | 'amount' | 'fee' | 'toAmount' | 'accountId' | 'toAccountId'>;
+
 /** Amount credited to the destination of a transfer (in the destination currency). */
-export const receivedAmount = (tx: Transaction) => tx.toAmount ?? tx.amount;
+export const receivedAmount = (tx: Movement) => tx.toAmount ?? tx.amount;
 
 /**
  * Effect of one transaction on one account's balance.
  * Income +amount, expense -amount, transfer: source -(amount+fee), destination +received amount.
  */
-export function transactionEffect(tx: Transaction, accountId: number): number {
+export function transactionEffect(tx: Movement, accountId: number): number {
   let delta = 0;
   if (tx.accountId === accountId) {
     if (tx.type === 'income') delta += tx.amount;
@@ -33,6 +35,16 @@ export function accountBalances(accounts: Account[], transactions: Transaction[]
     }
   }
   return balances;
+}
+
+/**
+ * Balance of the account debited by `draft` once it is saved (replacing `existing` when
+ * editing). Overdrafts are allowed: the caller warns when this is negative.
+ */
+export function balanceAfterSave(balances: Map<number, number>, draft: Movement, existing?: Movement): number {
+  const id = draft.accountId;
+  const before = (balances.get(id) ?? 0) - (existing ? transactionEffect(existing, id) : 0);
+  return before + transactionEffect(draft, id);
 }
 
 export interface BalanceScope {

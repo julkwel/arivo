@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { BankRates } from '../domain/bank';
 import { toISODate } from '../domain/dates';
 import type { DayBankRates, DayRates, RateHistory } from '../domain/foreign';
+import type { DueTransfer } from '../domain/recurring';
 import { BACKUP_VERSION, type Backup } from '../domain/exchange';
 import { BUNDLED_RATES, type RateTable } from '../domain/fx';
 import { isCurrency, type Currency } from '../domain/money';
@@ -43,6 +44,7 @@ interface TransactionRow {
 
 interface RecurringRow {
   id: number;
+  kind: Recurring['kind'];
   name: string;
   amount: number;
   currency: string;
@@ -52,6 +54,7 @@ interface RecurringRow {
   start_date: string;
   end_date: string | null;
   account_id: number | null;
+  to_account_id: number | null;
   category: string;
   active: number;
   remind_days_before: number;
@@ -122,6 +125,7 @@ const toTransaction = (r: TransactionRow): Transaction => ({
 
 const toRecurring = (r: RecurringRow): Recurring => ({
   id: r.id,
+  kind: r.kind,
   name: r.name,
   amount: r.amount,
   currency: currencyOf(r.currency),
@@ -131,6 +135,7 @@ const toRecurring = (r: RecurringRow): Recurring => ({
   startDate: r.start_date,
   endDate: r.end_date,
   accountId: r.account_id,
+  toAccountId: r.to_account_id,
   category: r.category,
   active: !!r.active,
   remindDaysBefore: r.remind_days_before,
@@ -307,8 +312,21 @@ export async function updateTransaction(db: SQLiteDatabase, id: number, t: Trans
   );
 }
 
-/** Deleting a recurring payment also deletes its record (ON DELETE CASCADE): the occurrence is due again. */
+/**
+ * Deleting a recurring payment also deletes its record (ON DELETE CASCADE): the occurrence
+ * is due again. A recurring transfer would then be made again automatically, so its
+ * occurrence is marked skipped instead.
+ */
 export async function deleteTransaction(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.withTransactionAsync(() => removeTransaction(db, id));
+}
+
+async function removeTransaction(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.runAsync(
+    `UPDATE occurrence_records SET status = 'skipped', transaction_id = NULL
+     WHERE transaction_id = ? AND recurring_id IN (SELECT id FROM recurrings WHERE kind = 'transfer')`,
+    id,
+  );
   await db.runAsync('DELETE FROM transactions WHERE id = ?', id);
 }
 
@@ -318,8 +336,9 @@ export type RecurringDraft = Omit<Recurring, 'id' | 'createdAt'>;
 
 export async function insertRecurring(db: SQLiteDatabase, r: RecurringDraft): Promise<number> {
   const res = await db.runAsync(
-    `INSERT INTO recurrings (name, amount, currency, rate, rate_currency, frequency, start_date, end_date, account_id,
-     category, active, remind_days_before, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO recurrings (kind, name, amount, currency, rate, rate_currency, frequency, start_date, end_date, account_id,
+     to_account_id, category, active, remind_days_before, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    r.kind,
     r.name.trim(),
     r.amount,
     r.currency,
@@ -329,6 +348,7 @@ export async function insertRecurring(db: SQLiteDatabase, r: RecurringDraft): Pr
     r.startDate,
     r.endDate,
     r.accountId,
+    r.toAccountId,
     r.category,
     r.active ? 1 : 0,
     r.remindDaysBefore,
@@ -339,8 +359,9 @@ export async function insertRecurring(db: SQLiteDatabase, r: RecurringDraft): Pr
 
 export async function updateRecurring(db: SQLiteDatabase, id: number, r: RecurringDraft): Promise<void> {
   await db.runAsync(
-    `UPDATE recurrings SET name = ?, amount = ?, currency = ?, rate = ?, rate_currency = ?, frequency = ?,
-     start_date = ?, end_date = ?, account_id = ?, category = ?, active = ?, remind_days_before = ? WHERE id = ?`,
+    `UPDATE recurrings SET kind = ?, name = ?, amount = ?, currency = ?, rate = ?, rate_currency = ?, frequency = ?,
+     start_date = ?, end_date = ?, account_id = ?, to_account_id = ?, category = ?, active = ?, remind_days_before = ? WHERE id = ?`,
+    r.kind,
     r.name.trim(),
     r.amount,
     r.currency,
@@ -350,6 +371,7 @@ export async function updateRecurring(db: SQLiteDatabase, id: number, r: Recurri
     r.startDate,
     r.endDate,
     r.accountId,
+    r.toAccountId,
     r.category,
     r.active ? 1 : 0,
     r.remindDaysBefore,
@@ -366,14 +388,17 @@ export class AlreadyRecordedError extends Error {}
 
 export interface PaymentInput {
   accountId: number;
+  /** Destination account when the recurring is a transfer. */
+  toAccountId?: number;
   date: ISODate;
   amount: number;
   note: string;
 }
 
 /**
- * Pays one occurrence: creates the expense and the record atomically. The UNIQUE
- * (recurring_id, due_date) key guarantees the same occurrence cannot be paid twice.
+ * Pays one occurrence: creates the expense (or the transfer, debiting and crediting both
+ * accounts in one operation) and the record atomically. The UNIQUE (recurring_id, due_date)
+ * key guarantees the same occurrence cannot be paid twice.
  */
 export async function payOccurrence(db: SQLiteDatabase, r: Recurring, dueDate: ISODate, p: PaymentInput): Promise<void> {
   await db.withTransactionAsync(async () => {
@@ -383,14 +408,16 @@ export async function payOccurrence(db: SQLiteDatabase, r: Recurring, dueDate: I
       dueDate,
     );
     if (existing) throw new AlreadyRecordedError('occurrence already recorded');
+    const transfer = r.kind === 'transfer';
+    if (transfer && (p.toAccountId == null || p.toAccountId === p.accountId)) throw new Error('transfer needs two accounts');
     const txId = await insertTransaction(db, {
-      type: 'expense',
+      type: transfer ? 'transfer' : 'expense',
       amount: p.amount,
       fee: 0,
       toAmount: null,
       accountId: p.accountId,
-      toAccountId: null,
-      category: r.category,
+      toAccountId: transfer ? p.toAccountId! : null,
+      category: transfer ? null : r.category,
       note: p.note,
       date: p.date,
       recurringId: r.id,
@@ -408,6 +435,26 @@ export async function payOccurrence(db: SQLiteDatabase, r: Recurring, dueDate: I
   });
 }
 
+/** Makes the recurring transfers that are due (see dueTransfers), each one atomically. Returns how many were made. */
+export async function makeDueTransfers(db: SQLiteDatabase, due: DueTransfer[]): Promise<number> {
+  let made = 0;
+  for (const d of due) {
+    try {
+      await payOccurrence(db, d.recurring, d.dueDate, {
+        accountId: d.accountId,
+        toAccountId: d.toAccountId,
+        date: d.dueDate,
+        amount: d.amount,
+        note: d.recurring.name,
+      });
+      made++;
+    } catch (e) {
+      if (!(e instanceof AlreadyRecordedError)) throw e;
+    }
+  }
+  return made;
+}
+
 export async function skipOccurrence(db: SQLiteDatabase, recurringId: number, dueDate: ISODate): Promise<void> {
   await db.runAsync(
     "INSERT OR IGNORE INTO occurrence_records (recurring_id, due_date, status) VALUES (?, ?, 'skipped')",
@@ -416,11 +463,19 @@ export async function skipOccurrence(db: SQLiteDatabase, recurringId: number, du
   );
 }
 
-/** Undoes a payment (deletes its transaction) or a skip. */
+/**
+ * Undoes a payment (deletes its transaction) or a skip. Undoing a recurring transfer
+ * leaves its occurrence skipped, otherwise it would be made again at once.
+ */
 export async function resetOccurrence(db: SQLiteDatabase, record: OccurrenceRecord): Promise<void> {
   await db.withTransactionAsync(async () => {
-    if (record.transactionId != null) await deleteTransaction(db, record.transactionId);
-    await db.runAsync('DELETE FROM occurrence_records WHERE id = ?', record.id);
+    if (record.transactionId == null) {
+      await db.runAsync('DELETE FROM occurrence_records WHERE id = ?', record.id);
+      return;
+    }
+    await removeTransaction(db, record.transactionId);
+    // A transfer's record is now skipped and stays; an expense's goes with its payment.
+    await db.runAsync("DELETE FROM occurrence_records WHERE id = ? AND status = 'paid'", record.id);
   });
 }
 
@@ -717,9 +772,11 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
     }
     for (const r of b.recurrings) {
       await db.runAsync(
-        `INSERT INTO recurrings (id, name, amount, currency, rate, rate_currency, frequency, start_date, end_date,
-         account_id, category, active, remind_days_before, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO recurrings (id, kind, name, amount, currency, rate, rate_currency, frequency, start_date, end_date,
+         account_id, to_account_id, category, active, remind_days_before, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         r.id,
+        r.kind,
         r.name,
         r.amount,
         r.currency,
@@ -729,6 +786,7 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
         r.startDate,
         r.endDate,
         r.accountId,
+        r.toAccountId,
         r.category,
         r.active ? 1 : 0,
         r.remindDaysBefore,

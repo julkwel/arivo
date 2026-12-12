@@ -7,6 +7,7 @@ import {
   loadRateHistory,
   loadRates,
   loadSnapshot,
+  makeDueTransfers,
   saveBankRates,
   saveRateDay,
   saveRates,
@@ -18,6 +19,7 @@ import { accountBalances, inMainCurrency } from '../domain/balances';
 import { todayISO } from '../domain/dates';
 import type { RateHistory } from '../domain/foreign';
 import { BUNDLED_RATES, isStale, makeFx, type Fx, type RateTable } from '../domain/fx';
+import { dueTransfers } from '../domain/recurring';
 import { formatCompact, formatMoney, formatNumber, type Currency, type FormatOptions } from '../domain/money';
 import type { ISODate } from '../domain/types';
 import { dictionary, resolveLanguage, type Dictionary, type Language } from '../i18n';
@@ -256,13 +258,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [prefs.currency, lang],
   );
 
+  // Recurring transfers due today or earlier are made automatically, at launch and
+  // when the day changes. Each one is atomic and recorded, so it is never made twice.
+  const making = useRef(false);
+  useEffect(() => {
+    if (!snapshot || !rates || making.current) return;
+    const due = dueTransfers(snapshot.recurrings, snapshot.records, snapshot.accounts, today, fx);
+    if (!due.length) return;
+    making.current = true;
+    makeDueTransfers(db, due)
+      .then(reload)
+      .catch((e) => console.warn('[arivo] recurring transfers not made', e))
+      .finally(() => {
+        making.current = false;
+      });
+  }, [snapshot, rates, today, fx, db, reload]);
+
   // Keep reminders in sync with recurrings, payments, language and the setting (debounced).
+  // Transfers are made by themselves: no reminder.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!snapshot) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      rescheduleReminders(prefs.notifications, snapshot.recurrings, snapshot.records, today, t, money);
+      const expenses = snapshot.recurrings.filter((r) => r.kind !== 'transfer');
+      rescheduleReminders(prefs.notifications, expenses, snapshot.records, today, t, money);
     }, 800);
     return () => {
       if (timer.current) clearTimeout(timer.current);

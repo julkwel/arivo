@@ -58,8 +58,12 @@ export interface Transaction {
 
 export type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 
+/** An expense paid by hand, or a transfer between two accounts made automatically on its due date. */
+export type RecurringKind = 'expense' | 'transfer';
+
 export interface Recurring {
   id: number;
+  kind: RecurringKind;
   name: string;
   /** Integer amount in the currency's minor unit (Ariary, or cents for EUR/USD). */
   amount: number;
@@ -74,7 +78,10 @@ export interface Recurring {
   /** First due date. */
   startDate: ISODate;
   endDate: ISODate | null;
+  /** Account paid from; the source account of a transfer. */
   accountId: number | null;
+  /** Destination account of a transfer, null for expenses. */
+  toAccountId: number | null;
   category: string;
   active: boolean;
   /** Reminder N days before the due date. */

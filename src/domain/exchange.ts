@@ -7,8 +7,9 @@ import type { Account, OccurrenceRecord, Recurring, Transaction, TransactionType
  * v2: accounts have a currency, transfers a received amount, recurrings an optional fixed rate.
  * v3: incomes and expenses may keep the foreign amount typed and its rate.
  * v4: loans and their repayments.
+ * v5: recurring transfers (recurrings have a kind and a destination account).
  */
-export const BACKUP_VERSION = 4;
+export const BACKUP_VERSION = 5;
 
 export interface Backup {
   app: 'arivo';
@@ -127,6 +128,11 @@ export function validateBackup(data: unknown): Backup {
     if (!isInt(r.id) || !isStr(r.name) || !isInt(r.amount) || !isValidISODate(r.startDate)) fail('invalid recurring');
     if (!isCurrency(r.currency)) fail(`invalid currency ${r.currency}`);
     if (r.rate != null && (!(r.rate > 0) || !isCurrency(r.rateCurrency))) fail('invalid recurring rate');
+    // Files before v5 only have expenses.
+    r.kind ??= 'expense';
+    r.toAccountId ??= null;
+    if (r.kind !== 'expense' && r.kind !== 'transfer') fail(`invalid recurring kind ${r.kind}`);
+    if (r.toAccountId != null && !accountIds.has(r.toAccountId)) fail(`recurring ${r.id}: unknown destination account`);
     recurringIds.add(r.id);
   }
   for (const rec of b.records) {

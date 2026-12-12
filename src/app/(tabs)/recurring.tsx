@@ -29,9 +29,11 @@ export default function RecurringScreen() {
         : [],
     [recurrings, records, month, today],
   );
-  const monthlyTotal = recurrings.filter((r) => r.active).reduce((s, r) => s + monthlyEquivalent(r, fx), 0);
-  const monthTotal = occurrences.filter((o) => o.status !== 'skipped').reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
-  const monthPaid = occurrences.filter((o) => o.status === 'paid').reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
+  // Totals are fixed expenses: transfers move money between accounts, they cost nothing.
+  const monthlyTotal = recurrings.filter((r) => r.active && r.kind !== 'transfer').reduce((s, r) => s + monthlyEquivalent(r, fx), 0);
+  const expenses = occurrences.filter((o) => o.recurring.kind !== 'transfer');
+  const monthTotal = expenses.filter((o) => o.status !== 'skipped').reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
+  const monthPaid = expenses.filter((o) => o.status === 'paid').reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
 
   return (
     <Screen
@@ -114,6 +116,7 @@ export default function RecurringScreen() {
               recurrings.map((r) => {
                 const next = nextUnpaid(r, records, today);
                 const cat = findCategory(r.category);
+                const transfer = r.kind === 'transfer';
                 return (
                   <Pressable
                     key={r.id}
@@ -125,12 +128,16 @@ export default function RecurringScreen() {
                       })
                     }
                   >
-                    <IconBadge icon={cat.icon as IconName} color={cat.color} />
+                    <IconBadge
+                      icon={transfer ? 'swap-horizontal' : (cat.icon as IconName)}
+                      color={transfer ? theme.transfer : cat.color}
+                    />
                     <View style={{ flex: 1, gap: 2 }}>
                       <AppText variant="bodyStrong" numberOfLines={1}>
                         {r.name}
                       </AppText>
                       <AppText variant="caption" muted numberOfLines={1}>
+                        {transfer ? `${t.recurring.kinds.transfer} · ` : ''}
                         {t.frequencies[r.frequency]}
                         {!r.active
                           ? ` · ${t.recurring.inactive}`

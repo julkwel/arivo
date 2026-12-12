@@ -199,6 +199,11 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX loan_repayments_loan ON loan_repayments(loan_id);
   `,
+  // v6: recurring transfers between two accounts. Existing recurrings stay expenses.
+  `
+  ALTER TABLE recurrings ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense','transfer'));
+  ALTER TABLE recurrings ADD COLUMN to_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

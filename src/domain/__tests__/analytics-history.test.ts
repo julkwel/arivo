@@ -172,6 +172,19 @@ describe('exchange', () => {
     expect(() => validateBackup(null)).toThrow();
   });
 
+  it('keeps recurring transfers in v5 backups; older recurrings are expenses', () => {
+    const accounts = [
+      { id: 1, name: 'Principal', type: 'bank', color: '#000', currency: 'MGA', initialBalance: 0, archived: false, createdAt: '' },
+      { id: 2, name: 'Épargne', type: 'savings', color: '#111', currency: 'MGA', initialBalance: 0, archived: false, createdAt: '' },
+    ];
+    const base = { app: 'arivo', exportedAt: '', accounts, transactions: [], records: [], settings: {} };
+    const rent = { id: 1, name: 'Loyer', amount: 300000, currency: 'MGA', rate: null, rateCurrency: null, startDate: '2026-10-05' };
+    expect(validateBackup({ ...base, version: 4, recurrings: [rent] }).recurrings[0]).toMatchObject({ kind: 'expense', toAccountId: null });
+    const saving = { ...rent, id: 2, kind: 'transfer', accountId: 1, toAccountId: 2 };
+    expect(validateBackup({ ...base, version: 5, recurrings: [saving] }).recurrings[0]).toMatchObject({ kind: 'transfer', toAccountId: 2 });
+    expect(() => validateBackup({ ...base, version: 5, recurrings: [{ ...saving, toAccountId: 9 }] })).toThrow(/unknown destination/);
+  });
+
   it('keeps loans in v4 backups and defaults them for older files', () => {
     const base = { app: 'arivo', exportedAt: '', accounts: [], transactions: [], recurrings: [], records: [], settings: {} };
     const loan = {

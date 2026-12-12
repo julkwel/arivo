@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { deleteTransaction, insertTransaction, updateTransaction } from '../db/repository';
+import { balanceAfterSave } from '../domain/balances';
 import { convertAtRate, defaultRate, parseRate, rateDecimals, rateToInput } from '../domain/foreign';
 import { rateBetween } from '../domain/fx';
 import { DEFAULT_CURRENCY, amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
@@ -15,7 +16,8 @@ import { space } from '../ui/theme';
 import { alert } from '../ui/alert';
 
 export default function TransactionForm() {
-  const { t, theme, lang, today, accounts, transactions, recurrings, fx, money, mutate, prefs, rateHistory, ensureRatesOn } = useApp();
+  const { t, theme, lang, today, accounts, balances, transactions, recurrings, fx, money, mutate, prefs, rateHistory, ensureRatesOn } =
+    useApp();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id?: string;
@@ -132,10 +134,18 @@ export default function TransactionForm() {
     );
     const problem = validateTransaction(draft);
     if (problem) return setError(problem);
+    // Overdrafts are allowed (the user's choice), but a transfer that leaves the source
+    // account below zero, or lower than it was, is pointed out once saved.
+    const after = balanceAfterSave(balances, draft, existing);
+    const warn = draft.type === 'transfer' && after < 0 && after < (balances.get(draft.accountId) ?? 0);
     setSaving(true);
     try {
       await mutate((db) => (existing ? updateTransaction(db, existing.id, draft) : insertTransaction(db, draft)));
       router.back();
+      if (warn) {
+        const source = accounts.find((a) => a.id === draft.accountId);
+        alert(t.transaction.negativeTitle, t.transaction.negativeBody(source?.name ?? '—', money.format(after, source?.currency)));
+      }
     } catch (e) {
       setSaving(false);
       console.warn('[arivo] transaction not saved', e);
@@ -145,7 +155,12 @@ export default function TransactionForm() {
 
   const remove = () => {
     if (!existing) return;
-    alert(t.common.delete, `${t.transaction.deleteConfirm}${recurring ? `\n\n${t.transaction.recurringDeleteHint}` : ''}`, [
+    const hint = !recurring
+      ? ''
+      : recurring.kind === 'transfer'
+        ? t.transaction.recurringTransferDeleteHint
+        : t.transaction.recurringDeleteHint;
+    alert(t.common.delete, `${t.transaction.deleteConfirm}${hint ? `\n\n${hint}` : ''}`, [
       { text: t.common.cancel, style: 'cancel' },
       {
         text: t.common.delete,
@@ -191,7 +206,7 @@ export default function TransactionForm() {
         {recurring ? (
           <Card style={{ marginTop: space.md }}>
             <AppText variant="caption" muted>
-              {t.transaction.recurringPayment}
+              {recurring.kind === 'transfer' ? t.transaction.recurringTransfer : t.transaction.recurringPayment}
             </AppText>
             <AppText variant="bodyStrong">{recurring.name}</AppText>
           </Card>
@@ -214,6 +229,9 @@ export default function TransactionForm() {
 
         {type === 'transfer' ? (
           <>
+            <AppText variant="caption" muted style={{ marginBottom: space.md }}>
+              {t.transaction.transferHint}
+            </AppText>
             <Field label={t.transaction.from}>
               <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
             </Field>

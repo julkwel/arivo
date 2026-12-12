@@ -218,7 +218,11 @@ export default function History() {
           </View>
         )}
         renderItem={({ item }) => (
-          <TransactionRow tx={item} onPress={() => router.push({ pathname: '/transaction', params: { id: item.id } })} />
+          <TransactionRow
+            tx={item}
+            accountId={filters.accountId}
+            onPress={() => router.push({ pathname: '/transaction', params: { id: item.id } })}
+          />
         )}
       />
     </View>

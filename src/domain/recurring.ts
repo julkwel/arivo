@@ -1,7 +1,7 @@
 import { addDays, addMonths, parts, startOfMonth } from './dates';
 import type { Fx } from './fx';
 import { minorFactor, type Currency } from './money';
-import type { ISODate, Occurrence, OccurrenceRecord, Recurring } from './types';
+import type { Account, ISODate, Occurrence, OccurrenceRecord, Recurring } from './types';
 
 /**
  * Amount of one occurrence in minor units of `to` (the main currency by default).
@@ -50,7 +50,8 @@ export function dueDatesBetween(r: Recurring, from: ISODate, to: ISODate): ISODa
  * creating "rent since 2020" does not produce years of overdue payments.
  */
 export function trackingStart(r: Recurring): ISODate {
-  const created = startOfMonth(r.createdAt.slice(0, 10));
+  // Transfers are made automatically: none before the day the recurring was created.
+  const created = r.kind === 'transfer' ? r.createdAt.slice(0, 10) : startOfMonth(r.createdAt.slice(0, 10));
   return r.startDate > created ? r.startDate : created;
 }
 
@@ -112,6 +113,62 @@ export function nextUnpaid(r: Recurring, records: OccurrenceRecord[], today: ISO
     if (!index.has(recordKey(r.id, d))) return buildOccurrence(r, d, index, today);
   }
   return null;
+}
+
+export type RecurringTransferError = 'fromRequired' | 'toRequired' | 'sameAccount' | 'currencyMismatch';
+
+/** Both accounts set, different, and in the same currency (no exchange on recurring transfers). */
+export function validateRecurringTransfer(
+  accounts: Account[],
+  accountId: number | null,
+  toAccountId: number | null,
+): RecurringTransferError | null {
+  const from = accounts.find((a) => a.id === accountId);
+  const to = accounts.find((a) => a.id === toAccountId);
+  if (!from) return 'fromRequired';
+  if (!to) return 'toRequired';
+  if (from.id === to.id) return 'sameAccount';
+  if (from.currency !== to.currency) return 'currencyMismatch';
+  return null;
+}
+
+export interface DueTransfer {
+  recurring: Recurring;
+  dueDate: ISODate;
+  accountId: number;
+  toAccountId: number;
+  /** In the currency of both accounts. */
+  amount: number;
+}
+
+/**
+ * Occurrences of recurring transfers due today or earlier and not yet made. They are
+ * made automatically, dated on their due date. A transfer whose accounts are missing,
+ * archived or in different currencies stays overdue, to be made by hand.
+ */
+export function dueTransfers(
+  recurrings: Recurring[],
+  records: OccurrenceRecord[],
+  accounts: Account[],
+  today: ISODate,
+  fx: Fx,
+): DueTransfer[] {
+  const transfers = recurrings.filter((r) => r.kind === 'transfer');
+  const result: DueTransfer[] = [];
+  for (const o of occurrencesBetween(transfers, records, '0000-01-01', today, today)) {
+    if (o.status !== 'overdue' && o.status !== 'upcoming') continue;
+    const from = accounts.find((a) => a.id === o.recurring.accountId && !a.archived);
+    const to = accounts.find((a) => a.id === o.recurring.toAccountId && !a.archived);
+    if (!from || !to || validateRecurringTransfer(accounts, from.id, to.id)) continue;
+    result.push({
+      recurring: o.recurring,
+      dueDate: o.dueDate,
+      accountId: from.id,
+      toAccountId: to.id,
+      amount: recurringAmount(o.recurring, fx, from.currency),
+    });
+  }
+  return result;
 }
 
 /** Monthly-equivalent cost in the main currency (weekly ×52/12, quarterly /3, yearly /12). */

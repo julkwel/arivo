@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { AlreadyRecordedError, payOccurrence } from '../db/repository';
 import { DEFAULT_CURRENCY, amountToInput, currencySymbol, minorFactor, parseAmount } from '../domain/money';
-import { recurringAmount } from '../domain/recurring';
+import { recurringAmount, validateRecurringTransfer } from '../domain/recurring';
 import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { AppText, Button, Card, Empty, ErrorText, Field, Input, Screen } from '../ui/components';
@@ -10,7 +10,10 @@ import { AccountPicker, DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
 import { alert } from '../ui/alert';
 
-/** Pays one occurrence: creates the expense on the chosen account and marks the due date as paid. */
+/**
+ * Pays one occurrence: creates the expense on the chosen account (or the transfer between
+ * the two chosen accounts) and marks the due date as paid.
+ */
 export default function Pay() {
   const { t, lang, today, accounts, recurrings, records, fx, money, mutate } = useApp();
   const router = useRouter();
@@ -25,6 +28,9 @@ export default function Pay() {
   const [typed, setTyped] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<number | null>(
     recurring?.accountId && usable.some((a) => a.id === recurring.accountId) ? recurring.accountId : (usable[0]?.id ?? null),
+  );
+  const [toAccountId, setToAccountId] = useState<number | null>(
+    recurring?.toAccountId && usable.some((a) => a.id === recurring.toAccountId) ? recurring.toAccountId : null,
   );
   const [date, setDate] = useState(today);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +54,7 @@ export default function Pay() {
       </Screen>
     );
   }
+  const transfer = recurring.kind === 'transfer';
   const currency = usable.find((a) => a.id === accountId)?.currency ?? DEFAULT_CURRENCY;
   const amount = typed ?? amountToInput(recurringAmount(recurring, fx, currency), currency, lang);
   const alreadyDone = records.some((r) => r.recurringId === recurring.id && r.dueDate === params.dueDate);
@@ -56,11 +63,14 @@ export default function Pay() {
     const value = parseAmount(amount, currency, lang);
     if (!value) return setError(t.transaction.errors.amountRequired);
     if (!accountId) return setError(t.transaction.errors.accountRequired);
+    const transferError = transfer ? validateRecurringTransfer(usable, accountId, toAccountId) : null;
+    if (transferError) return setError(t.recurring.transferErrors[transferError]);
     setSaving(true);
     try {
       await mutate((db) =>
         payOccurrence(db, recurring, params.dueDate, {
           accountId,
+          toAccountId: transfer ? (toAccountId ?? undefined) : undefined,
           date,
           amount: value,
           note: recurring.name,
@@ -96,16 +106,30 @@ export default function Pay() {
           suffix={currencySymbol(currency)}
         />
       </Field>
-      <Field label={t.transaction.account}>
+      <Field label={transfer ? t.transaction.from : t.transaction.account}>
         <AccountPicker
           accounts={usable}
           value={accountId}
           onChange={(id) => {
             setAccountId(id);
             setTyped(null);
+            setError(null);
           }}
         />
       </Field>
+      {transfer ? (
+        <Field label={t.transaction.to} hint={t.recurring.sameCurrencyHint(currency)}>
+          <AccountPicker
+            accounts={usable.filter((a) => a.currency === currency)}
+            value={toAccountId}
+            onChange={(id) => {
+              setToAccountId(id);
+              setError(null);
+            }}
+            exclude={accountId}
+          />
+        </Field>
+      ) : null}
       <Field label={t.transaction.date}>
         <DateField value={date} onChange={(d) => d && setDate(d)} />
       </Field>

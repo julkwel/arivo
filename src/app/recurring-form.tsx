@@ -1,13 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform } from 'react-native';
+import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { deleteRecurring, insertRecurring, updateRecurring, type RecurringDraft } from '../db/repository';
 import { rateBetween } from '../domain/fx';
 import { amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
-import { recurringAmount } from '../domain/recurring';
-import type { Frequency } from '../domain/types';
+import { recurringAmount, validateRecurringTransfer } from '../domain/recurring';
+import type { Frequency, RecurringKind } from '../domain/types';
 import { useApp } from '../state/AppProvider';
-import { Button, Chip, ErrorText, Field, Input, Screen, SwitchRow, Wrap } from '../ui/components';
+import { AppText, Button, Chip, ErrorText, Field, Input, Screen, Segmented, SwitchRow, Wrap } from '../ui/components';
 import { AccountPicker, CategoryPicker, CurrencyPicker, DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
 import { alert } from '../ui/alert';
@@ -15,13 +15,14 @@ import { alert } from '../ui/alert';
 const FREQUENCIES: Frequency[] = ['weekly', 'monthly', 'quarterly', 'yearly'];
 
 export default function RecurringForm() {
-  const { t, lang, today, accounts, recurrings, prefs, fx, money, mutate } = useApp();
+  const { t, theme, lang, today, accounts, recurrings, prefs, fx, money, mutate } = useApp();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const existing = id ? recurrings.find((r) => r.id === Number(id)) : undefined;
 
+  const [kind, setKind] = useState<RecurringKind>(existing?.kind ?? 'expense');
   const [name, setName] = useState(existing?.name ?? '');
-  const [currency, setCurrency] = useState<Currency>(existing?.currency ?? prefs.currency);
+  const [chosenCurrency, setCurrency] = useState<Currency>(existing?.currency ?? prefs.currency);
   const [amount, setAmount] = useState(existing ? amountToInput(existing.amount, existing.currency, lang) : '');
   // A fixed rate is expressed in the currency it was set in (the main currency by default).
   const [fixedRate, setFixedRate] = useState(existing?.rate != null);
@@ -31,13 +32,19 @@ export default function RecurringForm() {
   const [startDate, setStartDate] = useState(existing?.startDate ?? today);
   const [endDate, setEndDate] = useState<string | null>(existing?.endDate ?? null);
   const [accountId, setAccountId] = useState<number | null>(existing?.accountId ?? null);
+  const [toAccountId, setToAccountId] = useState<number | null>(existing?.toAccountId ?? null);
   const [category, setCategory] = useState(existing?.category ?? 'housing');
   const [active, setActive] = useState(existing?.active ?? true);
   const [remind, setRemind] = useState(existing?.remindDaysBefore ?? 2);
   const [error, setError] = useState<string | null>(null);
 
+  const transfer = kind === 'transfer';
+  const usable = accounts.filter((a) => !a.archived || a.id === accountId || a.id === toAccountId);
+  const source = accounts.find((a) => a.id === accountId);
+  // A transfer is in the currency of its two accounts.
+  const currency = transfer && source ? source.currency : chosenCurrency;
   const parsedAmount = parseAmount(amount, currency, lang);
-  const foreign = currency !== rateCurrency;
+  const foreign = !transfer && currency !== rateCurrency;
   const useRate = fixedRate && foreign;
   const parsedRate = Number((lang === 'en' ? rate.replace(/,/g, '') : rate.replace(/[\s\u202F]/g, '').replace(',', '.')).trim());
   const marketRate = rateBetween(currency, rateCurrency, fx.table);
@@ -53,12 +60,29 @@ export default function RecurringForm() {
     setRate('');
   };
 
+  const changeKind = (k: RecurringKind) => {
+    setKind(k);
+    setError(null);
+    if (k === 'transfer' && accountId == null) setAccountId(usable[0]?.id ?? null);
+  };
+
+  const changeSource = (id: number | null) => {
+    setAccountId(id);
+    const from = accounts.find((a) => a.id === id);
+    const to = accounts.find((a) => a.id === toAccountId);
+    if (to && (to.id === id || to.currency !== from?.currency)) setToAccountId(null);
+    setError(null);
+  };
+
   const save = async () => {
     if (!name.trim()) return setError(t.recurring.nameRequired);
     if (!parsedAmount) return setError(t.recurring.amountRequired);
+    const transferError = transfer ? validateRecurringTransfer(accounts, accountId, toAccountId) : null;
+    if (transferError) return setError(t.recurring.transferErrors[transferError]);
     if (useRate && !(parsedRate > 0)) return setError(t.recurring.rateRequired);
     if (endDate && endDate < startDate) return setError(t.transaction.errors.invalidDate);
     const draft: RecurringDraft = {
+      kind,
       name,
       amount: parsedAmount,
       currency,
@@ -68,9 +92,10 @@ export default function RecurringForm() {
       startDate,
       endDate,
       accountId,
-      category,
+      toAccountId: transfer ? toAccountId : null,
+      category: transfer ? 'other' : category,
       active,
-      remindDaysBefore: remind,
+      remindDaysBefore: transfer ? 0 : remind,
     };
     await mutate((db) => (existing ? updateRecurring(db, existing.id, draft) : insertRecurring(db, draft)));
     router.back();
@@ -94,16 +119,55 @@ export default function RecurringForm() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen title={existing ? t.recurring.edit : t.recurring.new} back>
+        <Segmented
+          value={kind}
+          onChange={changeKind}
+          colors={{ expense: theme.expense, transfer: theme.transfer }}
+          options={[
+            { value: 'expense', label: t.recurring.kinds.expense },
+            { value: 'transfer', label: t.recurring.kinds.transfer },
+          ]}
+        />
+        {transfer ? (
+          <AppText variant="caption" muted style={{ marginTop: space.sm }}>
+            {t.recurring.transferHint}
+          </AppText>
+        ) : null}
+        <View style={{ height: space.lg }} />
         <Field label={t.recurring.name}>
-          <Input value={name} onChangeText={setName} placeholder={t.recurring.namePlaceholder} maxLength={40} />
+          <Input
+            value={name}
+            onChangeText={setName}
+            placeholder={transfer ? t.recurring.transferNamePlaceholder : t.recurring.namePlaceholder}
+            maxLength={40}
+          />
         </Field>
-        <Field label={t.recurring.currency}>
-          <CurrencyPicker value={currency} onChange={changeCurrency} />
-        </Field>
+        {transfer ? (
+          <>
+            <Field label={t.transaction.from}>
+              <AccountPicker accounts={usable} value={accountId} onChange={changeSource} />
+            </Field>
+            <Field label={t.transaction.to} hint={source ? t.recurring.sameCurrencyHint(source.currency) : undefined}>
+              <AccountPicker
+                accounts={usable.filter((a) => a.currency === source?.currency)}
+                value={toAccountId}
+                onChange={(v) => {
+                  setToAccountId(v);
+                  setError(null);
+                }}
+                exclude={accountId}
+              />
+            </Field>
+          </>
+        ) : (
+          <Field label={t.recurring.currency}>
+            <CurrencyPicker value={currency} onChange={changeCurrency} />
+          </Field>
+        )}
         <Field
           label={t.recurring.amount}
           hint={
-            currency !== prefs.currency && parsedAmount && (!useRate || parsedRate > 0)
+            !transfer && currency !== prefs.currency && parsedAmount && (!useRate || parsedRate > 0)
               ? `${t.recurring.converted} ${money.format(
                   recurringAmount(
                     {
@@ -150,25 +214,34 @@ export default function RecurringForm() {
         <Field label={t.recurring.endDate}>
           <DateField value={endDate} onChange={setEndDate} allowClear />
         </Field>
-        <Field label={t.recurring.category}>
-          <CategoryPicker type="expense" value={category} onChange={setCategory} />
-        </Field>
-        <Field label={t.recurring.account}>
-          <AccountPicker
-            accounts={accounts.filter((a) => !a.archived || a.id === accountId)}
-            value={accountId}
-            onChange={setAccountId}
-            allowNone
-            noneLabel={t.recurring.anyAccount}
-          />
-        </Field>
-        <Field label={t.recurring.remind}>
-          <Wrap>
-            {[0, 1, 2, 3, 5, 7].map((d) => (
-              <Chip key={d} label={d === 0 ? t.common.today : t.common.days(d)} selected={remind === d} onPress={() => setRemind(d)} />
-            ))}
-          </Wrap>
-        </Field>
+        {transfer ? null : (
+          <>
+            <Field label={t.recurring.category}>
+              <CategoryPicker type="expense" value={category} onChange={setCategory} />
+            </Field>
+            <Field label={t.recurring.account}>
+              <AccountPicker
+                accounts={accounts.filter((a) => !a.archived || a.id === accountId)}
+                value={accountId}
+                onChange={setAccountId}
+                allowNone
+                noneLabel={t.recurring.anyAccount}
+              />
+            </Field>
+            <Field label={t.recurring.remind}>
+              <Wrap>
+                {[0, 1, 2, 3, 5, 7].map((d) => (
+                  <Chip
+                    key={d}
+                    label={d === 0 ? t.common.today : t.common.days(d)}
+                    selected={remind === d}
+                    onPress={() => setRemind(d)}
+                  />
+                ))}
+              </Wrap>
+            </Field>
+          </>
+        )}
         <SwitchRow label={t.recurring.active} value={active} onChange={setActive} />
         <ErrorText>{error}</ErrorText>
         <Button label={t.common.save} onPress={save} />

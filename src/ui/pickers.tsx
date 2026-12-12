@@ -271,29 +271,41 @@ export function CategoryPicker({
 }
 
 /** One line of history: icon, label, account, signed amount coloured by type. */
-export function TransactionRow({ tx, onPress }: { tx: Transaction; onPress?: () => void }) {
+/**
+ * One operation of a list. Seen from `accountId` (history filtered on an account), a
+ * transfer reads as money sent ("→ Savings", −) or received ("← Main", +).
+ */
+export function TransactionRow({ tx, onPress, accountId }: { tx: Transaction; onPress?: () => void; accountId?: number | null }) {
   const { theme, t, lang, accounts, money } = useApp();
   const account = (id: number | null) => accounts.find((a) => a.id === id);
   const name = (id: number | null) => account(id)?.name ?? '—';
   const from = account(tx.accountId);
   const to = account(tx.toAccountId);
+  const side = tx.type !== 'transfer' || accountId == null ? null : accountId === tx.toAccountId ? 'in' : accountId === tx.accountId ? 'out' : null;
   // Between currencies, show what was sent and what was received.
-  const received = tx.type === 'transfer' && to && from && to.currency !== from.currency ? to : null;
+  const received = tx.type === 'transfer' && side !== 'in' && to && from && to.currency !== from.currency ? to : null;
   const color = theme[tx.type];
   let icon: IconName;
   let title: string;
   let subtitle: string;
   if (tx.type === 'transfer') {
-    icon = 'swap-horizontal';
+    icon = side === 'in' ? 'arrow-down' : side === 'out' ? 'arrow-up' : 'swap-horizontal';
     title = tx.note || t.types.transfer;
-    subtitle = `${name(tx.accountId)} → ${name(tx.toAccountId)}`;
+    subtitle =
+      side === 'in'
+        ? t.transaction.receivedFrom(name(tx.accountId))
+        : side === 'out'
+          ? t.transaction.sentTo(name(tx.toAccountId))
+          : `${name(tx.accountId)} → ${name(tx.toAccountId)}`;
   } else {
     const cat = findCategory(tx.category, tx.type);
     icon = cat.icon as IconName;
     title = tx.note || t.categories[cat.key];
     subtitle = `${tx.note ? t.categories[cat.key] + ' · ' : ''}${name(tx.accountId)}`;
   }
-  const sign = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '';
+  const sign = tx.type === 'income' || side === 'in' ? '+' : tx.type === 'expense' || side === 'out' ? '-' : '';
+  // Received side: the amount credited, in the destination currency, without the fee.
+  const shown = side === 'in' ? { amount: tx.toAmount ?? tx.amount, currency: to?.currency } : { amount: tx.amount, currency: from?.currency };
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.txRow, pressed && { opacity: 0.7 }]}>
       <IconBadge icon={icon} color={color} />
@@ -308,7 +320,7 @@ export function TransactionRow({ tx, onPress }: { tx: Transaction; onPress?: () 
       <View style={{ alignItems: 'flex-end', gap: 2 }}>
         <AppText variant="bodyStrong" color={color} style={{ fontVariant: ['tabular-nums'] }}>
           {sign}
-          {money.format(tx.amount, from?.currency)}
+          {money.format(shown.amount, shown.currency)}
         </AppText>
         {received ? (
           <AppText variant="caption" color={color} style={{ fontVariant: ['tabular-nums'] }}>
@@ -321,7 +333,7 @@ export function TransactionRow({ tx, onPress }: { tx: Transaction; onPress?: () 
           </AppText>
         ) : null}
         <AppText variant="caption" muted>
-          {tx.fee > 0 ? `${t.transaction.fee} ${money.format(tx.fee, from?.currency)} · ` : ''}
+          {tx.fee > 0 && side !== 'in' ? `${t.transaction.fee} ${money.format(tx.fee, from?.currency)} · ` : ''}
           {formatDate(tx.date, lang, false)}
         </AppText>
       </View>

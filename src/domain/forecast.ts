@@ -43,9 +43,19 @@ export interface Forecast {
   alerts: Alert[];
 }
 
-/** Whether a recurring is debited from an account counted in the total. */
-function isCounted(r: Recurring, counted: Set<number>): boolean {
-  return r.accountId == null || counted.has(r.accountId);
+/**
+ * What one occurrence takes out of the counted total, in the main currency. An expense
+ * counts unless debited from an account left out; a transfer only when it crosses
+ * between a counted account and one left out (e.g. to an excluded savings account).
+ */
+export function pendingEffect(r: Recurring, counted: Set<number>, fx: Fx): number {
+  const amount = recurringAmount(r, fx);
+  if (r.kind === 'transfer') {
+    const from = r.accountId != null && counted.has(r.accountId);
+    const to = r.toAccountId != null && counted.has(r.toAccountId);
+    return from === to ? 0 : from ? amount : -amount;
+  }
+  return r.accountId == null || counted.has(r.accountId) ? amount : 0;
 }
 
 export function computeForecast(input: ForecastInput): Forecast {
@@ -55,19 +65,21 @@ export function computeForecast(input: ForecastInput): Forecast {
   const counted = new Set(countedAccounts(accounts, scope).map((a) => a.id));
 
   const monthEnd = endOfMonth(today);
-  const pending = unpaidUntil(recurrings, records, today, monthEnd).filter((o) => isCounted(o.recurring, counted));
-  const pendingTotal = pending.reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
+  const pending = unpaidUntil(recurrings, records, today, monthEnd).filter((o) => pendingEffect(o.recurring, counted, fx) !== 0);
+  const pendingTotal = pending.reduce((s, o) => s + pendingEffect(o.recurring, counted, fx), 0);
   const projectedEndOfMonth = balance - pendingTotal;
   const daysLeft = daysBetween(today, monthEnd) + 1;
   const dailyBudget = Math.max(0, Math.floor(projectedEndOfMonth / daysLeft));
 
-  // The next payment may fall after the end of the month.
-  const horizon = unpaidUntil(recurrings, records, today, addDays(today, 400));
+  // The next payment may fall after the end of the month. Transfers are made by
+  // themselves: they are not payments to remember.
+  const expenses = recurrings.filter((r) => r.kind !== 'transfer');
+  const horizon = unpaidUntil(expenses, records, today, addDays(today, 400));
   const nextPayment = horizon[0] ?? null;
   const daysToNextPayment = nextPayment ? daysBetween(today, nextPayment.dueDate) : null;
 
   const alerts: Alert[] = [];
-  const overdue = pending.filter((o) => o.status === 'overdue');
+  const overdue = pending.filter((o) => o.status === 'overdue' && o.recurring.kind !== 'transfer');
   if (overdue.length) {
     alerts.push({
       kind: 'overdue',
