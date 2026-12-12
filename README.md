@@ -29,6 +29,8 @@ adb install -r dist/arivo.apk
 
 Il faut un JDK 17+ et le SDK Android (`ANDROID_HOME`, par défaut `~/Library/Android/sdk`). `android/` est régénéré à chaque build (CNG) : ne pas le modifier, passer par `app.json` ou `plugins/`.
 
+Icône et splash : générés depuis le logo officiel `assets/logo.png` par `node scripts/icons.cjs` (icône iOS, icône adaptative Android avec monochrome, favicon, image du splash ; fond `#01022A`). Le prebuild en tire ensuite les mipmap Android.
+
 Signature (`plugins/withReleaseSigning.js`) : la keystore et ses mots de passe restent hors du dépôt, dans `~/.arivo/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sans ce fichier, l'APK est signé avec la keystore de debug. Garder une copie de la keystore : sans elle, impossible de publier une mise à jour.
 
 ## Architecture
@@ -47,7 +49,7 @@ Signature (`plugins/withReleaseSigning.js`) : la keystore et ses mots de passe r
 - Transfert : source −(montant + frais), destination +montant. Seuls les frais comptent comme dépense.
 - Récurrents : une échéance n'impacte le solde qu'une fois payée (une opération est créée). La table `occurrence_records` a une clé unique (récurrent, échéance) : pas de double paiement. Supprimer l'opération de paiement remet l'échéance à payer.
 - Les échéances antérieures au mois de création d'un récurrent sont ignorées.
-- Le PIN (haché SHA-256 salé) reste sur l'appareil, il n'est pas inclus dans les sauvegardes JSON.
+- Code PIN (6 chiffres, proposé au premier lancement, géré dans Réglages) : demandé à l'ouverture et après 30 s en arrière-plan. Jamais en clair : PBKDF2-SHA256 salé (`src/domain/pin.ts`, `@noble/hashes`, coût stocké dans l'enregistrement) dans `expo-secure-store`, hors SQLite et hors sauvegardes JSON. Après 5 erreurs, délai de 30 s doublé à chaque nouvel échec (max 1 h), conservé au redémarrage. Biométrie en option (`expo-local-authentication`, repli sur le PIN). Avec un PIN, l'aperçu est masqué dans les apps récentes (`expo-screen-capture` : FLAG_SECURE sur Android, ce qui bloque aussi les captures ; flou sur iOS). Les anciens PIN (SHA-256 dans `settings`) sont migrés au premier déverrouillage.
 - Langue par défaut : la première langue du téléphone parmi FR/EN (sinon FR à Madagascar, EN ailleurs). Choix dans Réglages et au premier lancement.
 
 ## Devises et cours de change

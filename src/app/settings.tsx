@@ -5,8 +5,9 @@ import { amountToInput, currencySymbol, minorFactor, parseAmount } from '../doma
 import { formatDate } from '../i18n';
 import { SharingUnavailableError, pickBackup, restoreBackup, shareBackup, shareCSV } from '../services/backup';
 import { requestNotificationPermission } from '../services/notifications';
-import { biometricsAvailable } from '../services/security';
+import { authenticateBiometric, biometricsAvailable } from '../services/security';
 import { useApp } from '../state/AppProvider';
+import { useLock } from '../state/LockProvider';
 import type { LanguageSetting, ThemeSetting } from '../state/settings';
 import { AppText, Card, Divider, Field, Input, ListRow, Screen, Segmented, SectionTitle, SwitchRow } from '../ui/components';
 import { CurrencyPicker, RatesSourceField } from '../ui/pickers';
@@ -16,6 +17,7 @@ export default function SettingsScreen() {
   const app = useApp();
   const { t, theme, lang, prefs, setSetting, setMainCurrency, db, mutate, fx } = app;
   const router = useRouter();
+  const pinOn = !!useLock().enabled;
   const [bioAvailable, setBioAvailable] = useState(false);
   // null = not being edited: shows the saved threshold in the current currency and language.
   const [typedThreshold, setTypedThreshold] = useState<string | null>(null);
@@ -48,6 +50,12 @@ export default function SettingsScreen() {
       return;
     }
     await setSetting('notifications', on);
+  };
+
+  // Turning biometrics on needs one successful scan, so a stranger's finger cannot enrol.
+  const toggleBiometrics = async (on: boolean) => {
+    if (on && !(await authenticateBiometric(t.lock.enableBiometrics, t.common.cancel))) return;
+    await setSetting('biometrics', on);
   };
 
   const restore = async () => {
@@ -148,16 +156,16 @@ export default function SettingsScreen() {
       <Card style={{ paddingVertical: space.xs }}>
         <ListRow
           icon="keypad-outline"
-          label={prefs.pinHash ? t.settings.changePin : t.settings.setPin}
-          value={prefs.pinHash ? t.settings.pinSet : t.settings.pinOff}
+          label={pinOn ? t.settings.changePin : t.settings.setPin}
+          value={pinOn ? t.settings.pinSet : t.settings.pinOff}
           onPress={() =>
             router.push({
               pathname: '/pin',
-              params: { mode: prefs.pinHash ? 'change' : 'set' },
+              params: { mode: pinOn ? 'change' : 'set' },
             })
           }
         />
-        {prefs.pinHash ? (
+        {pinOn ? (
           <>
             <Divider />
             <SwitchRow
@@ -165,7 +173,7 @@ export default function SettingsScreen() {
               hint={bioAvailable ? undefined : t.settings.biometricsUnavailable}
               value={prefs.biometrics && bioAvailable}
               disabled={!bioAvailable}
-              onChange={(v) => setSetting('biometrics', v)}
+              onChange={toggleBiometrics}
             />
             <Divider />
             <ListRow
@@ -177,6 +185,9 @@ export default function SettingsScreen() {
           </>
         ) : null}
       </Card>
+      <AppText variant="caption" muted style={{ marginTop: space.sm }}>
+        {t.settings.pinHint}
+      </AppText>
 
       <SectionTitle>{t.settings.data}</SectionTitle>
       <Card style={{ paddingVertical: space.xs }}>

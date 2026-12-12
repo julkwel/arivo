@@ -17,7 +17,7 @@ export interface Settings {
   excludeSavings: boolean;
   notifications: boolean;
   lowBudgetThreshold: number;
-  /** SHA-256 of salt + PIN; empty when no PIN is set. */
+  /** v1 PIN (SHA-256 of salt + PIN), moved to SecureStore at the first unlock; empty otherwise. */
   pinHash: string;
   pinSalt: string;
   biometrics: boolean;

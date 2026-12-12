@@ -1,69 +1,44 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
-import { authenticateBiometric, verifyPin } from '../services/security';
+import { useCallback, useEffect, type ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { authenticateBiometric } from '../services/security';
 import { useApp } from '../state/AppProvider';
+import { useLock } from '../state/LockProvider';
 import { AppText } from './components';
-import { PinPad } from './PinPad';
-
-/** Re-lock only after this long in the background (pickers and share sheets background the app). */
-const RELOCK_AFTER_MS = 30_000;
+import { PinCheckPad } from './PinEntry';
 
 /** Covers the app with a PIN screen when a PIN is set: at launch and after a long background. */
 export function LockGate({ children }: { children: ReactNode }) {
   const { prefs, theme, t } = useApp();
-  const enabled = !!prefs.pinHash;
-  const [locked, setLocked] = useState(enabled);
-  const [pin, setPin] = useState('');
-  const [error, setError] = useState<string>();
-  const backgroundAt = useRef<number | null>(null);
-
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'background') backgroundAt.current = Date.now();
-      if (s === 'active' && backgroundAt.current && enabled) {
-        if (Date.now() - backgroundAt.current > RELOCK_AFTER_MS) setLocked(true);
-        backgroundAt.current = null;
-      }
-    });
-    return () => sub.remove();
-  }, [enabled]);
+  const lock = useLock();
+  const { locked, enabled, unlock } = lock;
+  const biometrics = prefs.biometrics && !!enabled;
 
   const tryBiometrics = useCallback(async () => {
-    if (await authenticateBiometric(t.lock.unlockPrompt, t.common.cancel)) {
-      setLocked(false);
-      setPin('');
-    }
-  }, [t]);
+    if (await authenticateBiometric(t.lock.unlockPrompt, t.lock.usePin)) unlock();
+  }, [t, unlock]);
 
   // Offer biometrics as soon as the lock screen appears.
   useEffect(() => {
-    if (!locked || !enabled || !prefs.biometrics) return;
-    authenticateBiometric(t.lock.unlockPrompt, t.common.cancel).then((ok) => ok && setLocked(false));
-  }, [locked, enabled, prefs.biometrics, t]);
-
-  const onChange = async (v: string) => {
-    setPin(v);
-    setError(undefined);
-    if (v.length < 4) return;
-    if (await verifyPin(v, prefs.pinSalt, prefs.pinHash)) {
-      setLocked(false);
-      setPin('');
-    } else if (v.length === 6) {
-      setError(t.lock.wrongPin);
-      setPin('');
-    }
-  };
+    if (locked && biometrics) void tryBiometrics();
+  }, [locked, biometrics, tryBiometrics]);
 
   return (
     <View style={{ flex: 1 }}>
-      {children}
-      {locked && enabled ? (
+      {/* Kept mounted so forms survive a re-lock, but hidden from screen readers. */}
+      <View style={{ flex: 1 }} importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={locked}>
+        {children}
+      </View>
+      {locked ? (
         <View style={[StyleSheet.absoluteFill, styles.lock, { backgroundColor: theme.bg }]}>
           <Ionicons name="lock-closed" size={36} color={theme.accent} />
-          <AppText variant="title">{t.lock.title}</AppText>
-          <AppText muted>{t.lock.enterPin}</AppText>
-          <PinPad value={pin} onChange={onChange} onBiometrics={prefs.biometrics ? tryBiometrics : undefined} error={error} />
+          {/* While SecureStore is read, nothing but the background shows. */}
+          {enabled ? (
+            <>
+              <AppText variant="title">{t.lock.title}</AppText>
+              <PinCheckPad prompt={t.lock.enterPin} onBiometrics={biometrics ? tryBiometrics : undefined} />
+            </>
+          ) : null}
         </View>
       ) : null}
     </View>

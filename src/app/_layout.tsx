@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DATABASE_NAME, migrate } from '../db/schema';
 import { configureNotifications } from '../services/notifications';
 import { AppProvider, useApp } from '../state/AppProvider';
+import { LockProvider } from '../state/LockProvider';
 import { LockGate } from '../ui/LockGate';
 import { OnboardingGate } from '../ui/Onboarding';
 
@@ -53,7 +54,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrate}>
         <AppProvider>
-          <Navigator />
+          <LockProvider>
+            <Navigator />
+          </LockProvider>
         </AppProvider>
       </SQLiteProvider>
     </SafeAreaProvider>

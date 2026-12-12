@@ -12,15 +12,19 @@ export function PinPad({
   length = 6,
   onBiometrics,
   error,
+  disabled,
 }: {
   value: string;
   onChange: (v: string) => void;
   length?: number;
   onBiometrics?: () => void;
   error?: string;
+  /** Digits and delete do nothing (checking, or too many tries); biometrics stays available. */
+  disabled?: boolean;
 }) {
   const { theme } = useApp();
   const press = (k: string) => {
+    if (disabled && k !== 'bio') return;
     if (k === 'del') onChange(value.slice(0, -1));
     else if (k === 'bio') onBiometrics?.();
     else if (value.length < length) onChange(value + k);
@@ -28,7 +32,7 @@ export function PinPad({
   return (
     <View style={{ alignItems: 'center', gap: 24 }}>
       <View style={{ flexDirection: 'row', gap: 14, height: 16 }}>
-        {Array.from({ length: Math.max(4, value.length) }, (_, i) => (
+        {Array.from({ length: Math.max(length, value.length) }, (_, i) => (
           <View
             key={i}
             style={[
@@ -53,8 +57,12 @@ export function PinPad({
               key={k}
               accessibilityRole="button"
               accessibilityLabel={k}
+              accessibilityState={{ disabled: disabled && k !== 'bio' }}
               onPress={() => press(k)}
-              style={({ pressed }) => [styles.key, { backgroundColor: pressed ? theme.surfaceAlt : theme.surface }]}
+              style={({ pressed }) => [
+                styles.key,
+                { backgroundColor: pressed ? theme.surfaceAlt : theme.surface, opacity: disabled && k !== 'bio' ? 0.4 : 1 },
+              ]}
             >
               {k === 'del' ? (
                 <Ionicons name="backspace-outline" size={24} color={theme.text} />
