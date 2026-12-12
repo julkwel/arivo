@@ -25,10 +25,12 @@
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
+    "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
-    "react-native-svg": "15.16.0"
+    "react-native-svg": "15.16.0",
+    "react-native-web": "^0.21.4"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
@@ -44,6 +46,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "apk": "sh scripts/build-apk.sh",
+    "build:web": "sh scripts/build-web.sh",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "expo lint"

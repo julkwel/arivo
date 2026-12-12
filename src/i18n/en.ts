@@ -341,6 +341,7 @@ export const en: Dictionary = {
     biometrics: 'Unlock with biometrics',
     biometricsUnavailable: 'Biometrics unavailable on this device.',
     pinHint: 'Asked when opening the app and after 30 s in the background. Arivo is hidden in recent apps and screenshots are blocked.',
+    pinHintWeb: 'Asked when opening the app and after 30 s in the background. Web version: your data stays in this browser, back it up regularly (JSON).',
     data: 'Data',
     exportJson: 'Back up (JSON)',
     exportCsv: 'Export transactions (CSV)',

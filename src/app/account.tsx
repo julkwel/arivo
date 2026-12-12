@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { AccountInUseError, CurrencyLockedError, deleteAccount, insertAccount, setAccountArchived, updateAccount } from '../db/repository';
 import { amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
 import type { AccountType } from '../domain/types';
@@ -8,6 +8,7 @@ import { useApp } from '../state/AppProvider';
 import { AppText, Button, Card, Chip, ErrorText, Field, Input, Screen, Segmented, Wrap } from '../ui/components';
 import { ACCOUNT_ICONS, CurrencyPicker } from '../ui/pickers';
 import { ACCOUNT_COLORS, space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 const TYPES: AccountType[] = ['cash', 'bank', 'mobile', 'savings'];
 
@@ -55,7 +56,7 @@ export default function AccountForm() {
 
   const remove = () => {
     if (!existing) return;
-    Alert.alert(t.common.delete, t.accounts.deleteConfirm, [
+    alert(t.common.delete, t.accounts.deleteConfirm, [
       { text: t.common.cancel, style: 'cancel' },
       {
         text: t.common.delete,
@@ -65,7 +66,7 @@ export default function AccountForm() {
             await mutate((db) => deleteAccount(db, existing.id));
             router.back();
           } catch (e) {
-            Alert.alert(t.common.error, e instanceof AccountInUseError ? t.accounts.inUse : t.common.unexpected);
+            alert(t.common.error, e instanceof AccountInUseError ? t.accounts.inUse : t.common.unexpected);
           }
         },
       },

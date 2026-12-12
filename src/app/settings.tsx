@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Platform } from 'react-native';
 import { amountToInput, currencySymbol, minorFactor, parseAmount } from '../domain/money';
 import { formatDate } from '../i18n';
 import { SharingUnavailableError, pickBackup, restoreBackup, shareBackup, shareCSV } from '../services/backup';
@@ -12,6 +12,7 @@ import type { LanguageSetting, ThemeSetting } from '../state/settings';
 import { AppText, Card, Divider, Field, Input, ListRow, Screen, Segmented, SectionTitle, SwitchRow } from '../ui/components';
 import { CurrencyPicker, RatesSourceField } from '../ui/pickers';
 import { space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 export default function SettingsScreen() {
   const app = useApp();
@@ -29,7 +30,7 @@ export default function SettingsScreen() {
 
   const fail = (e: unknown) => {
     if (!(e instanceof SharingUnavailableError)) console.warn('[arivo] settings action failed', e);
-    Alert.alert(t.common.error, e instanceof SharingUnavailableError ? t.settings.shareUnavailable : t.common.unexpected);
+    alert(t.common.error, e instanceof SharingUnavailableError ? t.settings.shareUnavailable : t.common.unexpected);
   };
 
   const exportCSV = () =>
@@ -46,7 +47,7 @@ export default function SettingsScreen() {
 
   const toggleNotifications = async (on: boolean) => {
     if (on && !(await requestNotificationPermission(t))) {
-      Alert.alert(t.settings.notifications, t.settings.notificationsDenied);
+      alert(t.settings.notifications, t.settings.notificationsDenied);
       return;
     }
     await setSetting('notifications', on);
@@ -62,7 +63,7 @@ export default function SettingsScreen() {
     try {
       const backup = await pickBackup();
       if (!backup) return;
-      Alert.alert(t.settings.restore, t.settings.restoreConfirm, [
+      alert(t.settings.restore, t.settings.restoreConfirm, [
         { text: t.common.cancel, style: 'cancel' },
         {
           text: t.common.confirm,
@@ -70,7 +71,7 @@ export default function SettingsScreen() {
           onPress: async () => {
             try {
               await mutate((d) => restoreBackup(d, backup));
-              Alert.alert(t.settings.restore, t.settings.restoreDone);
+              alert(t.settings.restore, t.settings.restoreDone);
             } catch (e) {
               fail(e);
             }
@@ -79,7 +80,7 @@ export default function SettingsScreen() {
       ]);
     } catch (e) {
       console.warn('[arivo] backup rejected', e);
-      Alert.alert(t.settings.restore, t.settings.restoreError);
+      alert(t.settings.restore, t.settings.restoreError);
     }
   };
 
@@ -130,13 +131,18 @@ export default function SettingsScreen() {
           value={prefs.excludeSavings}
           onChange={(v) => setSetting('excludeSavings', v)}
         />
-        <Divider />
-        <SwitchRow
-          label={t.settings.notifications}
-          hint={t.settings.notificationsHint}
-          value={prefs.notifications}
-          onChange={toggleNotifications}
-        />
+        {/* No local notifications on the web (iPhone PWA). */}
+        {Platform.OS !== 'web' ? (
+          <>
+            <Divider />
+            <SwitchRow
+              label={t.settings.notifications}
+              hint={t.settings.notificationsHint}
+              value={prefs.notifications}
+              onChange={toggleNotifications}
+            />
+          </>
+        ) : null}
       </Card>
       <Field label={t.settings.lowBudget}>
         <Input
@@ -167,14 +173,18 @@ export default function SettingsScreen() {
         />
         {pinOn ? (
           <>
-            <Divider />
-            <SwitchRow
-              label={t.settings.biometrics}
-              hint={bioAvailable ? undefined : t.settings.biometricsUnavailable}
-              value={prefs.biometrics && bioAvailable}
-              disabled={!bioAvailable}
-              onChange={toggleBiometrics}
-            />
+            {Platform.OS !== 'web' ? (
+              <>
+                <Divider />
+                <SwitchRow
+                  label={t.settings.biometrics}
+                  hint={bioAvailable ? undefined : t.settings.biometricsUnavailable}
+                  value={prefs.biometrics && bioAvailable}
+                  disabled={!bioAvailable}
+                  onChange={toggleBiometrics}
+                />
+              </>
+            ) : null}
             <Divider />
             <ListRow
               icon="lock-open-outline"
@@ -186,7 +196,7 @@ export default function SettingsScreen() {
         ) : null}
       </Card>
       <AppText variant="caption" muted style={{ marginTop: space.sm }}>
-        {t.settings.pinHint}
+        {Platform.OS === 'web' ? t.settings.pinHintWeb : t.settings.pinHint}
       </AppText>
 
       <SectionTitle>{t.settings.data}</SectionTitle>

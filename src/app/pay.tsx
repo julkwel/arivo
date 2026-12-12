@@ -1,6 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert } from 'react-native';
 import { AlreadyRecordedError, payOccurrence } from '../db/repository';
 import { DEFAULT_CURRENCY, amountToInput, currencySymbol, minorFactor, parseAmount } from '../domain/money';
 import { recurringAmount } from '../domain/recurring';
@@ -9,6 +8,7 @@ import { useApp } from '../state/AppProvider';
 import { AppText, Button, Card, Empty, ErrorText, Field, Input, Screen } from '../ui/components';
 import { AccountPicker, DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 /** Pays one occurrence: creates the expense on the chosen account and marks the due date as paid. */
 export default function Pay() {
@@ -70,7 +70,7 @@ export default function Pay() {
     } catch (e) {
       setSaving(false);
       if (!(e instanceof AlreadyRecordedError)) console.warn('[arivo] payment not saved', e);
-      Alert.alert(t.common.error, e instanceof AlreadyRecordedError ? t.recurring.alreadyPaid : t.common.unexpected);
+      alert(t.common.error, e instanceof AlreadyRecordedError ? t.recurring.alreadyPaid : t.common.unexpected);
     }
   };
 

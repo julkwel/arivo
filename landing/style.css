@@ -287,6 +287,16 @@ body {
   color: var(--muted);
 }
 
+.ios-note {
+  margin-top: 8px;
+}
+
+.ios-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Phone mockup */
 .visual {
   position: relative;

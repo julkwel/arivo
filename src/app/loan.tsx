@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { deleteRepayment } from '../db/repository';
 import { loanState, type LoanRepayment } from '../domain/loans';
 import { formatDate } from '../i18n';
@@ -7,6 +7,7 @@ import { useApp } from '../state/AppProvider';
 import { Amount, AppText, BigAmount, Button, Card, Divider, Empty, IconButton, Screen, SectionTitle } from '../ui/components';
 import { AmountLine, LoanProgress, LoanStatusBadge, loanStatusColor } from '../ui/loans';
 import { space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 /** One client: state of the loan and the history of repayments. */
 export default function LoanDetail() {
@@ -25,7 +26,7 @@ export default function LoanDetail() {
   const state = loanState(loan, loanRepayments, today);
 
   const removeRepayment = (r: LoanRepayment) =>
-    Alert.alert(t.common.delete, t.loans.deleteRepaymentConfirm, [
+    alert(t.common.delete, t.loans.deleteRepaymentConfirm, [
       { text: t.common.cancel, style: 'cancel' },
       { text: t.common.delete, style: 'destructive', onPress: () => mutate((db) => deleteRepayment(db, r.id)) },
     ]);

@@ -343,6 +343,8 @@ export const fr = {
     biometricsUnavailable: 'Biométrie indisponible sur cet appareil.',
     pinHint:
       "Demandé à l'ouverture et après 30 s en arrière-plan. Arivo est masqué dans les apps récentes et les captures d'écran sont bloquées.",
+    pinHintWeb:
+      "Demandé à l'ouverture et après 30 s en arrière-plan. Version web : les données restent dans ce navigateur, sauvegardez-les régulièrement (JSON).",
     data: 'Données',
     exportJson: 'Sauvegarder (JSON)',
     exportCsv: 'Exporter les opérations (CSV)',

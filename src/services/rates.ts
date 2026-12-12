@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { parseMcb, type BankRates } from '../domain/bank';
 import { parseCurrencyApi, parseErApi, type RateTable } from '../domain/fx';
 
@@ -74,7 +75,10 @@ export async function downloadRatesOn(date: string): Promise<RateTable> {
   throw lastError instanceof Error ? lastError : new Error('no historical rates');
 }
 
+// mcb.mg does not allow other sites (CORS): the web app goes through the Apache proxy of the vhost.
+const MCB_URL = Platform.OS === 'web' ? '/app/mcb-rates' : 'https://mcb.mg/webapi/mcb/getforexRate';
+
 /** Counter rates of MCB Madagascar (buy/sell in Ariary); `_` defeats caches. */
 export async function downloadMcbRates(): Promise<BankRates> {
-  return parseMcb(await getJSON(`https://mcb.mg/webapi/mcb/getforexRate?c=MGA&_=${Date.now()}`), new Date().toISOString());
+  return parseMcb(await getJSON(`${MCB_URL}?c=MGA&_=${Date.now()}`), new Date().toISOString());
 }

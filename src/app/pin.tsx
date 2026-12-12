@@ -1,11 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { useApp } from '../state/AppProvider';
 import { useLock } from '../state/LockProvider';
 import { Screen } from '../ui/components';
 import { PinCheckPad, PinSetup } from '../ui/PinEntry';
 import { space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 type Mode = 'set' | 'change' | 'remove';
 
@@ -25,7 +26,7 @@ export default function PinScreen() {
       router.back();
     } catch (e) {
       console.warn('[arivo] PIN not removed', e);
-      Alert.alert(t.common.error, t.common.unexpected);
+      alert(t.common.error, t.common.unexpected);
     }
   };
 

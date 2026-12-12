@@ -21,7 +21,9 @@
       "package": "com.arivo.app"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "themeColor": "#01022A"
     },
     "plugins": [
       "expo-router",

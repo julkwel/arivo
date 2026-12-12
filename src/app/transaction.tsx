@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { deleteTransaction, insertTransaction, updateTransaction } from '../db/repository';
 import { convertAtRate, defaultRate, parseRate, rateDecimals, rateToInput } from '../domain/foreign';
 import { rateBetween } from '../domain/fx';
@@ -12,6 +12,7 @@ import { useApp } from '../state/AppProvider';
 import { AppText, Button, Card, Empty, ErrorText, Field, Input, Screen, Segmented } from '../ui/components';
 import { AccountPicker, CategoryPicker, CurrencyPicker, DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 export default function TransactionForm() {
   const { t, theme, lang, today, accounts, transactions, recurrings, fx, money, mutate, prefs, rateHistory, ensureRatesOn } = useApp();
@@ -138,13 +139,13 @@ export default function TransactionForm() {
     } catch (e) {
       setSaving(false);
       console.warn('[arivo] transaction not saved', e);
-      Alert.alert(t.common.error, t.common.unexpected);
+      alert(t.common.error, t.common.unexpected);
     }
   };
 
   const remove = () => {
     if (!existing) return;
-    Alert.alert(t.common.delete, `${t.transaction.deleteConfirm}${recurring ? `\n\n${t.transaction.recurringDeleteHint}` : ''}`, [
+    alert(t.common.delete, `${t.transaction.deleteConfirm}${recurring ? `\n\n${t.transaction.recurringDeleteHint}` : ''}`, [
       { text: t.common.cancel, style: 'cancel' },
       {
         text: t.common.delete,

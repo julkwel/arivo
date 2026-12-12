@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { deleteLoan, insertLoan, LoanOverpaidError, updateLoan } from '../db/repository';
 import { amountToInput, currencySymbol, parseAmount } from '../domain/money';
 import { loanInterest, loanState, parseRate, validateLoan, type LoanDraft, type LoanError } from '../domain/loans';
@@ -8,6 +8,7 @@ import { useApp } from '../state/AppProvider';
 import { AppText, Button, ErrorText, Field, Input, Screen } from '../ui/components';
 import { DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 /** Loans are in Ariary. */
 const CURRENCY = 'MGA';
@@ -60,7 +61,7 @@ export default function LoanForm() {
 
   const remove = () => {
     if (!existing) return;
-    Alert.alert(t.common.delete, t.loans.deleteConfirm, [
+    alert(t.common.delete, t.loans.deleteConfirm, [
       { text: t.common.cancel, style: 'cancel' },
       {
         text: t.common.delete,

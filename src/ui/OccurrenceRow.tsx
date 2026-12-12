@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { resetOccurrence, skipOccurrence } from '../db/repository';
 import { findCategory } from '../domain/categories';
 import { daysBetween } from '../domain/dates';
@@ -9,6 +9,7 @@ import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { AppText, IconBadge, type IconName } from './components';
 import { radius, space } from './theme';
+import { alert } from './alert';
 
 export function StatusBadge({ status }: { status: Occurrence['status'] }) {
   const { theme, t } = useApp();
@@ -40,7 +41,7 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
     if (!o.record) return;
     const run = () => mutate((db) => resetOccurrence(db, o.record!));
     if (o.record.status === 'paid') {
-      Alert.alert(t.recurring.undo, t.recurring.undoConfirm, [
+      alert(t.recurring.undo, t.recurring.undoConfirm, [
         { text: t.common.cancel, style: 'cancel' },
         { text: t.common.confirm, style: 'destructive', onPress: run },
       ]);

@@ -130,3 +130,11 @@ save('android-icon-background.png', bgPng);
 // Splash: same glyph on the navy splash background; Android 12+ masks the icon to a circle, so same margin.
 save('splash-icon.png', render(1024, 0.29, null));
 save('favicon.png', render(48, 0.4, BG));
+// Web app (iPhone PWA, public/ is copied to the web export): home screen icon and manifest icons.
+const saveWeb = (name, png) => {
+  fs.writeFileSync(path.join(ROOT, 'public', name), PNG.sync.write(png));
+  console.log('wrote public/' + name);
+};
+saveWeb('apple-touch-icon.png', render(180, 0.4, BG));
+saveWeb('icon-192.png', render(192, 0.4, BG));
+saveWeb('icon-512.png', render(512, 0.4, BG));

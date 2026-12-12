@@ -44,6 +44,19 @@ Page statique dans `landing/` (HTML/CSS, sans build). Sur le VPS, `/var/www/ariv
 
 Compteur de téléchargements (affiché à côté du bouton) : Apache envoie chaque requête `/arivo.apk` à `server/download-counter.py` (CustomLog en pipe dans le vhost). Seuls comptent les téléchargements complets : les octets livrés doivent couvrir tout le fichier. Chrome sur Android télécharge en parallèle (une 200 et deux ou trois plages 206, chacune annulée quand elle atteint la suivante) : les requêtes d'un même client (IP + navigateur, hachés, en mémoire seulement) sont fusionnées. Une requête compte en entier si la connexion n'est pas coupée (`%X`) et que les octets envoyés (`%O`) ≥ taille, sinon pour une borne basse tirée de `%O`. Pas les HEAD, coupures ni robots (aperçus de liens, crawlers). Format du CustomLog : `%a %m %>s %B %O %X %{Content-Length}o "%{Content-Range}o" "%{User-Agent}i"`. Le total est dans `/var/www/arivo-files/downloads.json` (hors du clone, sans IP), servi sous `/downloads.json`. Après une modification du script : `systemctl reload apache2` sur le VPS. Tests : `python3 -m unittest discover server`.
 
+## Version web iPhone (https://arivo.evolueoo.com/app/)
+
+PWA restreinte pour iPhone (Safari › Partager › Sur l'écran d'accueil), même code via react-native-web.
+
+```bash
+npm run build:web     # export Expo web dans dist/web, préfixe /app (app.config.js, seulement pour le web)
+./deploy.sh --web     # rsync de dist/web vers /var/www/arivo-web sur le VPS
+```
+
+- SQLite dans le navigateur (expo-sqlite, WebAssembly + OPFS) : il faut une page isolée, d'où les en-têtes COOP/COEP sur `/app` dans le vhost (et dans `metro.config.js` pour `npx expo start --web`). Les données restent dans le stockage de Safari : sauvegarde JSON conseillée.
+- `public/` : gabarit HTML (meta iOS, enregistrement du service worker), manifest, `sw.js` (pages en réseau d'abord, bundles hachés en cache), icônes générées par `scripts/icons.cjs`.
+- Variantes `.web.ts` : PIN haché dans `localStorage` (pas de Keychain), pas de Face ID, de rappels ni de masquage de l'aperçu ; sauvegardes et CSV en téléchargement ; `src/ui/alert` remplace `Alert.alert` (sans effet en web) par `window.confirm`. Cours MCB via le proxy Apache `/app/mcb-rates` (mcb.mg bloque le CORS). Android et iOS natifs inchangés.
+
 ## Architecture
 
 - `src/domain/` : calculs purs, sans React ni SQLite (soldes, récurrents, prévisions, analytics, historique, export/validation). Tests dans `src/domain/__tests__`.

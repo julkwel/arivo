@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 import { deleteRecurring, insertRecurring, updateRecurring, type RecurringDraft } from '../db/repository';
 import { rateBetween } from '../domain/fx';
 import { amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
@@ -10,6 +10,7 @@ import { useApp } from '../state/AppProvider';
 import { Button, Chip, ErrorText, Field, Input, Screen, SwitchRow, Wrap } from '../ui/components';
 import { AccountPicker, CategoryPicker, CurrencyPicker, DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
+import { alert } from '../ui/alert';
 
 const FREQUENCIES: Frequency[] = ['weekly', 'monthly', 'quarterly', 'yearly'];
 
@@ -77,7 +78,7 @@ export default function RecurringForm() {
 
   const remove = () => {
     if (!existing) return;
-    Alert.alert(t.common.delete, t.recurring.deleteConfirm, [
+    alert(t.common.delete, t.recurring.deleteConfirm, [
       { text: t.common.cancel, style: 'cancel' },
       {
         text: t.common.delete,
