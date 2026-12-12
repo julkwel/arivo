@@ -33,6 +33,15 @@ Icône et splash : générés depuis le logo officiel `assets/logo.png` par `nod
 
 Signature (`plugins/withReleaseSigning.js`) : la keystore et ses mots de passe restent hors du dépôt, dans `~/.arivo/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sans ce fichier, l'APK est signé avec la keystore de debug. Garder une copie de la keystore : sans elle, impossible de publier une mise à jour.
 
+## Landing (https://arivo.evolueoo.com)
+
+Page statique dans `landing/` (HTML/CSS, sans build). Sur le VPS, `/var/www/arivo` est un clone de ce dépôt (deploy key en lecture seule) et Apache sert `landing/`. L'APK n'est pas dans git : il est dans `/var/www/arivo-files/arivo.apk`, servi sous `/arivo.apk`.
+
+```bash
+./deploy.sh                        # git pull de main sur le VPS (pousser avant)
+./deploy.sh --apk dist/arivo.apk   # met aussi l'APK à jour
+```
+
 ## Architecture
 
 - `src/domain/` : calculs purs, sans React ni SQLite (soldes, récurrents, prévisions, analytics, historique, export/validation). Tests dans `src/domain/__tests__`.
