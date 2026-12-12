@@ -1,3 +1,4 @@
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -5,13 +6,36 @@ import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, View } from '
 import { insertScannedExpenses } from '../db/repository';
 import { findCategory } from '../domain/categories';
 import { formatNumber, parseAmount, amountToInput, currencySymbol, minorFactor, DEFAULT_CURRENCY, type Currency } from '../domain/money';
-import { linesTotal, parseInvoice, rowsFromOcr, scanExpenses, spreadGap, totalGap, type ReviewLine, type ScanMode } from '../domain/invoice';
+import {
+  linesTotal,
+  parseInvoice,
+  rowsFromOcr,
+  scanExpenses,
+  spreadGap,
+  totalGap,
+  type ReviewLine,
+  type ScanMode,
+} from '../domain/invoice';
 import { validateTransaction } from '../domain/validation';
 import { invoiceImage } from '../services/invoiceImage';
-import { ocrAvailable, prepareOcr, recognizeInvoice } from '../services/ocr';
+import { ocrAvailable, pdfPages, prepareOcr, recognizeInvoice, type ScanPage } from '../services/ocr';
 import { useApp } from '../state/AppProvider';
 import { alert } from '../ui/alert';
-import { AppText, Button, Card, Chip, Empty, ErrorText, Field, IconButton, Input, Screen, Segmented, SwitchRow, type IconName } from '../ui/components';
+import {
+  AppText,
+  Button,
+  Card,
+  Chip,
+  Empty,
+  ErrorText,
+  Field,
+  IconButton,
+  Input,
+  Screen,
+  Segmented,
+  SwitchRow,
+  type IconName,
+} from '../ui/components';
 import { AccountPicker, CategoryPicker, DateField } from '../ui/pickers';
 import { space } from '../ui/theme';
 
@@ -25,20 +49,14 @@ interface Line {
   category: string;
 }
 
-interface Photo {
-  uri: string;
-  width: number;
-  height: number;
-}
-
 const DEFAULT_CATEGORY = 'shopping';
 
 let nextKey = 1;
 
 /**
- * Scanning an invoice: a photo is read on the device (ML Kit on Android, Tesseract in the
- * web app), its lines are guessed, then checked and corrected here before becoming one
- * expense per line or a single expense of the total.
+ * Scanning an invoice: a photo, an image or a PDF is read on the device (ML Kit on Android,
+ * Tesseract in the web app), its lines are guessed, then checked and corrected here before
+ * becoming one expense per line or a single expense of the total.
  */
 export default function ScanInvoice() {
   const { t, theme, lang, today, accounts, money, mutate } = useApp();
@@ -47,7 +65,7 @@ export default function ScanInvoice() {
 
   const [phase, setPhase] = useState<'pick' | 'reading' | 'review'>('pick');
   const [progress, setProgress] = useState<number | null>(null);
-  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [photo, setPhoto] = useState<ScanPage | null>(null);
   const [showPhoto, setShowPhoto] = useState(false);
   const [readMessage, setReadMessage] = useState('');
   const [foundCurrency, setFoundCurrency] = useState<Currency | null>(null);
@@ -75,7 +93,10 @@ export default function ScanInvoice() {
   const currency: Currency = accounts.find((a) => a.id === accountId)?.currency ?? DEFAULT_CURRENCY;
   const keyboard = minorFactor(currency) > 1 ? 'decimal-pad' : 'number-pad';
   const toInput = (minor: number, c: Currency) => amountToInput(minor, c, lang);
-  const quantityText = (q: number) => formatNumber(q, lang, Number.isInteger(q) ? 0 : 2).replace(/([.,]\d*?)0+$/, '$1').replace(/[.,]$/, '');
+  const quantityText = (q: number) =>
+    formatNumber(q, lang, Number.isInteger(q) ? 0 : 2)
+      .replace(/([.,]\d*?)0+$/, '$1')
+      .replace(/[.,]$/, '');
   const parseQuantity = (s: string) => {
     const q = Number(s.replace(/\s/g, '').replace(',', '.'));
     return Number.isFinite(q) && q > 0 ? q : null;
@@ -90,14 +111,24 @@ export default function ScanInvoice() {
     setPhase('review');
   };
 
-  const read = async (p: Photo) => {
-    setPhoto(p);
+  /** Reads the pages one after the other: a PDF's rows follow each other like one long page. */
+  const read = async (loading: Promise<ScanPage[]>) => {
+    setPhoto(null);
     setPhase('reading');
     setProgress(null);
     try {
-      const texts = await recognizeInvoice(p.uri, (v) => alive.current && setProgress(v));
+      const pages = await loading;
       if (!alive.current) return;
-      const inv = parseInvoice(rowsFromOcr(texts), currency, today);
+      if (!pages.length) throw new Error('no page');
+      // The first page is the one shown and kept.
+      setPhoto(pages[0]);
+      const rows: string[] = [];
+      for (const [i, page] of pages.entries()) {
+        const texts = await recognizeInvoice(page.uri, (v) => alive.current && setProgress((i + v) / pages.length));
+        if (!alive.current) return;
+        rows.push(...rowsFromOcr(texts));
+      }
+      const inv = parseInvoice(rows, currency, today);
       // Amounts are read in the invoice's currency when it shows one: pick an account in it.
       const c = inv.currency ?? currency;
       if (inv.currency && inv.currency !== currency) {
@@ -137,7 +168,22 @@ export default function ScanInvoice() {
     const res = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
     if (res.canceled || !res.assets[0]) return;
     const a = res.assets[0];
-    void read({ uri: a.uri, width: a.width, height: a.height });
+    void read(Promise.resolve([{ uri: a.uri, width: a.width, height: a.height }]));
+  };
+
+  /** A PDF, or an image kept in files rather than in the photos (iPhone Files, Downloads…). */
+  const pickFile = async () => {
+    const res = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/*'], copyToCacheDirectory: true });
+    if (res.canceled || !res.assets[0]) return;
+    const a = res.assets[0];
+    const pdf = a.mimeType === 'application/pdf' || /\.pdf$/i.test(a.name);
+    void read(
+      pdf
+        ? pdfPages(a.uri)
+        : new Promise<ScanPage[]>((resolve, reject) =>
+            Image.getSize(a.uri, (width, height) => resolve([{ uri: a.uri, width, height }]), reject),
+          ),
+    );
   };
 
   const update = (key: number, patch: Partial<Line>) => {
@@ -166,7 +212,10 @@ export default function ScanInvoice() {
   const amounts = lines.map(amountOf);
   const sum = linesTotal(amounts.map((a) => ({ amount: a ?? 0 })));
   const printed = total.trim() ? parseAmount(total, currency, lang) : null;
-  const gap = totalGap(printed, amounts.map((a) => ({ amount: a ?? 0 })));
+  const gap = totalGap(
+    printed,
+    amounts.map((a) => ({ amount: a ?? 0 })),
+  );
   const filled = lines.filter((l, i) => amounts[i] != null || l.label.trim());
   const count = mode === 'single' ? 1 : lines.filter((_, i) => (amounts[i] ?? 0) > 0).length;
 
@@ -220,7 +269,12 @@ export default function ScanInvoice() {
   if (!usable.length) {
     return (
       <Screen title={t.scan.title} back>
-        <Empty icon="wallet-outline" text={t.transaction.needAccount} action={t.dashboard.createAccount} onAction={() => router.replace('/account')} />
+        <Empty
+          icon="wallet-outline"
+          text={t.transaction.needAccount}
+          action={t.dashboard.createAccount}
+          onAction={() => router.replace('/account')}
+        />
       </Screen>
     );
   }
@@ -238,6 +292,7 @@ export default function ScanInvoice() {
             <>
               <Button label={t.scan.camera} icon="camera-outline" onPress={() => void pick('camera')} />
               <Button label={t.scan.library} icon="image-outline" kind="secondary" onPress={() => void pick('library')} />
+              <Button label={t.scan.file} icon="document-outline" kind="secondary" onPress={() => void pickFile()} />
             </>
           ) : null}
           <Button label={t.scan.manual} icon="create-outline" kind="ghost" onPress={() => startManual()} />
@@ -250,9 +305,13 @@ export default function ScanInvoice() {
     return (
       <Screen title={t.scan.title} back>
         <View style={{ alignItems: 'center', gap: space.lg, paddingVertical: space.xxl }}>
-          {photo ? <Image source={{ uri: photo.uri }} style={{ width: 160, height: 220, borderRadius: 12, opacity: 0.6 }} resizeMode="cover" /> : null}
+          {photo ? (
+            <Image source={{ uri: photo.uri }} style={{ width: 160, height: 220, borderRadius: 12, opacity: 0.6 }} resizeMode="cover" />
+          ) : null}
           <ActivityIndicator color={theme.accent} size="large" />
-          <AppText muted>{progress != null ? t.scan.readingProgress(t.common.percent(String(Math.round(progress * 100)))) : t.scan.reading}</AppText>
+          <AppText muted>
+            {progress != null ? t.scan.readingProgress(t.common.percent(String(Math.round(progress * 100)))) : t.scan.reading}
+          </AppText>
         </View>
       </Screen>
     );
@@ -265,7 +324,9 @@ export default function ScanInvoice() {
       <Screen
         title={t.scan.title}
         back
-        right={ocrAvailable ? <IconButton icon="camera-reverse-outline" label={t.scan.retake} onPress={() => setPhase('pick')} /> : undefined}
+        right={
+          ocrAvailable ? <IconButton icon="camera-reverse-outline" label={t.scan.retake} onPress={() => setPhase('pick')} /> : undefined
+        }
       >
         {readMessage ? (
           <AppText variant="caption" muted style={{ marginBottom: space.md }}>
@@ -318,7 +379,12 @@ export default function ScanInvoice() {
                     <AppText variant="caption" muted>
                       {t.scan.unitPrice}
                     </AppText>
-                    <Input value={l.unitPrice} onChangeText={(v) => update(l.key, { unitPrice: v })} keyboardType={keyboard} placeholder="0" />
+                    <Input
+                      value={l.unitPrice}
+                      onChangeText={(v) => update(l.key, { unitPrice: v })}
+                      keyboardType={keyboard}
+                      placeholder="0"
+                    />
                   </View>
                   <View style={{ flex: 1.3, gap: 2 }}>
                     <AppText variant="caption" muted>
