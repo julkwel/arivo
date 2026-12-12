@@ -63,6 +63,13 @@ Compteur de téléchargements (affiché à côté du bouton) : Apache envoie cha
 - Code PIN (6 chiffres, proposé au premier lancement, géré dans Réglages) : demandé à l'ouverture et après 30 s en arrière-plan. Jamais en clair : PBKDF2-SHA256 salé (`src/domain/pin.ts`, `@noble/hashes`, coût stocké dans l'enregistrement) dans `expo-secure-store`, hors SQLite et hors sauvegardes JSON. Après 5 erreurs, délai de 30 s doublé à chaque nouvel échec (max 1 h), conservé au redémarrage. Biométrie en option (`expo-local-authentication`, repli sur le PIN). Avec un PIN, l'aperçu est masqué dans les apps récentes (`expo-screen-capture` : FLAG_SECURE sur Android, ce qui bloque aussi les captures ; flou sur iOS). Les anciens PIN (SHA-256 dans `settings`) sont migrés au premier déverrouillage.
 - Langue par défaut : la première langue du téléphone parmi FR/EN (sinon FR à Madagascar, EN ailleurs). Choix dans Réglages et au premier lancement.
 
+## Prêts
+
+- Registre séparé (Comptes › Prêts accordés, carte sur l'Accueil s'il reste de l'argent à recevoir) : un prêt par client, en Ariary. Il ne touche pas les soldes des comptes.
+- Intérêts simples en % du capital, pour toute la durée : total dû = capital + intérêts (arrondis à l'Ariary). Remboursé = somme des remboursements ; reste = total dû − remboursé (`src/domain/loans.ts`, testé).
+- Remboursements partiels datés : montant > 0, jamais plus que le reste (revérifié dans la transaction SQLite), pas avant la date du prêt. Modifier un prêt ne peut pas faire passer le total dû sous le déjà remboursé.
+- Statut : remboursé (reste 0), en retard (échéance facultative dépassée), sinon en cours. Tables `loans` et `loan_repayments` (migration v5, suppression en cascade) ; inclus dans la sauvegarde JSON (version 4).
+
 ## Devises et cours de change
 
 - Chaque compte a sa devise (fixée dès qu'il a des opérations). La **devise principale** (Réglages, premier lancement) sert aux totaux, prévisions, stats et au seuil d'alerte (converti au changement).

@@ -132,6 +132,29 @@ describe('migrations', () => {
     ).toThrow(/CHECK/);
   });
 
+  it('v5 stores loans and deletes their repayments with them', async () => {
+    const raw = v1Database();
+    await migrate(adapter(raw));
+    raw.exec(`
+      INSERT INTO loans (id, borrower, principal, interest_rate, start_date, created_at) VALUES (1, 'Rakoto', 1000000, 10, '2026-10-01', '');
+      INSERT INTO loan_repayments (loan_id, amount, date, created_at) VALUES (1, 300000, '2026-11-01', ''), (1, 200000, '2026-12-01', '');
+    `);
+    expect(raw.prepare('SELECT currency, due_date, note FROM loans').get()).toEqual({ currency: 'MGA', due_date: null, note: '' });
+    expect(() => raw.exec("INSERT INTO loans (borrower, principal, start_date, created_at) VALUES ('X', 0, '2026-10-01', '')")).toThrow(
+      /CHECK/,
+    );
+    expect(() => raw.exec("INSERT INTO loan_repayments (loan_id, amount, date, created_at) VALUES (1, 0, '2026-11-01', '')")).toThrow(
+      /CHECK/,
+    );
+    expect(() => raw.exec("INSERT INTO loan_repayments (loan_id, amount, date, created_at) VALUES (9, 5, '2026-11-01', '')")).toThrow(
+      /FOREIGN KEY/,
+    );
+    raw.exec('DELETE FROM loans WHERE id = 1');
+    expect(raw.prepare('SELECT COUNT(*) AS n FROM loan_repayments').get()).toEqual({ n: 0 });
+    // Accounts and transactions are untouched by loans.
+    expect(raw.prepare('SELECT COUNT(*) AS n FROM transactions').get()).toEqual({ n: 2 });
+  });
+
   it('keeps foreign keys working after the rebuild', async () => {
     const raw = v1Database();
     await migrate(adapter(raw));

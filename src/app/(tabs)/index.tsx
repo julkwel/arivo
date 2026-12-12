@@ -6,6 +6,7 @@ import { accountDistribution, periodTotals } from '../../domain/balances';
 import { findCategory } from '../../domain/categories';
 import { endOfMonth, startOfMonth } from '../../domain/dates';
 import { computeForecast } from '../../domain/forecast';
+import { loanStates, summarizeLoans } from '../../domain/loans';
 import { formatDate, formatMonth } from '../../i18n';
 import { useApp } from '../../state/AppProvider';
 import { Amount, AppText, BigAmount, Card, Empty, IconButton, Screen, SectionTitle, StackBar, type IconName } from '../../ui/components';
@@ -38,6 +39,10 @@ export default function Dashboard() {
   const month = periodTotals(mainTransactions, startOfMonth(today), endOfMonth(today));
   const distribution = accountDistribution(accounts, balances, scope, fx);
   const hasSavings = accounts.some((a) => a.type === 'savings' && !a.archived);
+  const loansSummary = useMemo(
+    () => summarizeLoans(loanStates(app.loans, app.loanRepayments, today)),
+    [app.loans, app.loanRepayments, today],
+  );
 
   return (
     <Screen>
@@ -113,6 +118,23 @@ export default function Dashboard() {
           </View>
         ) : null}
       </Card>
+
+      {loansSummary.remaining > 0 ? (
+        <Card style={{ marginTop: space.md }} onPress={() => router.push('/loans')}>
+          <View style={styles.between}>
+            <AppText variant="caption" muted>
+              {t.loans.entry} · {t.loans.remaining.toLowerCase()}
+            </AppText>
+            <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
+          </View>
+          <Amount value={loansSummary.remaining} currency="MGA" variant="h2" style={{ marginTop: 4 }} />
+          {loansSummary.overdue ? (
+            <AppText variant="caption" color={theme.expense}>
+              {t.loans.status.overdue} · {loansSummary.overdue}
+            </AppText>
+          ) : null}
+        </Card>
+      ) : null}
 
       <SectionTitle action={t.common.seeAll} onAction={() => router.push('/recurring')}>
         {t.dashboard.upcomingFixed}

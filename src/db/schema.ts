@@ -176,6 +176,29 @@ export const MIGRATIONS: string[] = [
   INSERT INTO bank_rate_history (bank, date, currency, buy, sell)
     SELECT b.bank, m.rates_date, b.currency, b.buy, b.sell FROM bank_rates b JOIN bank_rates_meta m ON m.bank = b.bank;
   `,
+  // v5: money lent to clients and their repayments. A separate ledger: accounts are not touched.
+  `
+  CREATE TABLE loans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    borrower TEXT NOT NULL,
+    principal INTEGER NOT NULL CHECK (principal > 0),
+    interest_rate REAL NOT NULL DEFAULT 0 CHECK (interest_rate >= 0),
+    currency TEXT NOT NULL DEFAULT 'MGA',
+    start_date TEXT NOT NULL,
+    due_date TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE loan_repayments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    loan_id INTEGER NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    date TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX loan_repayments_loan ON loan_repayments(loan_id);
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

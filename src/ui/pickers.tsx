@@ -100,10 +100,13 @@ export function DateField({
   value,
   onChange,
   allowClear,
+  clearLabel,
 }: {
   value: ISODate | null;
   onChange: (d: ISODate | null) => void;
   allowClear?: boolean;
+  /** Label of the "no date" chip (default: no end). */
+  clearLabel?: string;
 }) {
   const { t, lang, today } = useApp();
   const [open, setOpen] = useState(false);
@@ -118,7 +121,7 @@ export function DateField({
           selected={!!value && value !== today && value !== addDays(today, -1)}
           onPress={() => setOpen(true)}
         />
-        {allowClear ? <Chip label={t.recurring.noEnd} selected={!value} onPress={() => onChange(null)} /> : null}
+        {allowClear ? <Chip label={clearLabel ?? t.recurring.noEnd} selected={!value} onPress={() => onChange(null)} /> : null}
       </ChipRow>
       <CalendarModal
         visible={open}

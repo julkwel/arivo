@@ -5,6 +5,7 @@ import type { DayBankRates, DayRates, RateHistory } from '../domain/foreign';
 import { BACKUP_VERSION, type Backup } from '../domain/exchange';
 import { BUNDLED_RATES, type RateTable } from '../domain/fx';
 import { isCurrency, type Currency } from '../domain/money';
+import { loanInterest, type Loan, type LoanDraft, type LoanRepayment, type RepaymentDraft } from '../domain/loans';
 import type { Account, ISODate, OccurrenceRecord, Recurring, Transaction } from '../domain/types';
 import type { TransactionDraft } from '../domain/validation';
 
@@ -54,6 +55,27 @@ interface RecurringRow {
   category: string;
   active: number;
   remind_days_before: number;
+  created_at: string;
+}
+
+interface LoanRow {
+  id: number;
+  borrower: string;
+  principal: number;
+  interest_rate: number;
+  currency: string;
+  start_date: string;
+  due_date: string | null;
+  note: string;
+  created_at: string;
+}
+
+interface RepaymentRow {
+  id: number;
+  loan_id: number;
+  amount: number;
+  date: string;
+  note: string;
   created_at: string;
 }
 
@@ -123,20 +145,45 @@ const toRecord = (r: RecordRow): OccurrenceRecord => ({
   transactionId: r.transaction_id,
 });
 
+const toLoan = (r: LoanRow): Loan => ({
+  id: r.id,
+  borrower: r.borrower,
+  principal: r.principal,
+  interestRate: r.interest_rate,
+  currency: currencyOf(r.currency),
+  startDate: r.start_date,
+  dueDate: r.due_date,
+  note: r.note,
+  createdAt: r.created_at,
+});
+
+const toRepayment = (r: RepaymentRow): LoanRepayment => ({
+  id: r.id,
+  loanId: r.loan_id,
+  amount: r.amount,
+  date: r.date,
+  note: r.note,
+  createdAt: r.created_at,
+});
+
 export interface Snapshot {
   accounts: Account[];
   transactions: Transaction[];
   recurrings: Recurring[];
   records: OccurrenceRecord[];
+  loans: Loan[];
+  loanRepayments: LoanRepayment[];
   settings: Record<string, string>;
 }
 
 export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
-  const [accounts, transactions, recurrings, records, settings] = await Promise.all([
+  const [accounts, transactions, recurrings, records, loans, loanRepayments, settings] = await Promise.all([
     db.getAllAsync<AccountRow>('SELECT * FROM accounts ORDER BY archived, id'),
     db.getAllAsync<TransactionRow>('SELECT * FROM transactions ORDER BY date DESC, id DESC'),
     db.getAllAsync<RecurringRow>('SELECT * FROM recurrings ORDER BY name COLLATE NOCASE'),
     db.getAllAsync<RecordRow>('SELECT * FROM occurrence_records'),
+    db.getAllAsync<LoanRow>('SELECT * FROM loans ORDER BY borrower COLLATE NOCASE, id'),
+    db.getAllAsync<RepaymentRow>('SELECT * FROM loan_repayments ORDER BY date DESC, id DESC'),
     db.getAllAsync<{ key: string; value: string }>('SELECT * FROM settings'),
   ]);
   return {
@@ -144,6 +191,8 @@ export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
     transactions: transactions.map(toTransaction),
     recurrings: recurrings.map(toRecurring),
     records: records.map(toRecord),
+    loans: loans.map(toLoan),
+    loanRepayments: loanRepayments.map(toRepayment),
     settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),
   };
 }
@@ -375,6 +424,85 @@ export async function resetOccurrence(db: SQLiteDatabase, record: OccurrenceReco
   });
 }
 
+// Loans
+
+export async function insertLoan(db: SQLiteDatabase, l: LoanDraft): Promise<number> {
+  const r = await db.runAsync(
+    `INSERT INTO loans (borrower, principal, interest_rate, currency, start_date, due_date, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    l.borrower.trim(),
+    l.principal,
+    l.interestRate,
+    l.currency,
+    l.startDate,
+    l.dueDate,
+    l.note.trim(),
+    now(),
+  );
+  return r.lastInsertRowId;
+}
+
+/** Thrown when a write would make the repaid amount exceed the total due. */
+export class LoanOverpaidError extends Error {}
+
+async function loanTotals(db: SQLiteDatabase, loanId: number): Promise<{ loan: Loan; repaid: number } | null> {
+  const row = await db.getFirstAsync<LoanRow>('SELECT * FROM loans WHERE id = ?', loanId);
+  if (!row) return null;
+  const sum = await db.getFirstAsync<{ s: number | null }>('SELECT SUM(amount) AS s FROM loan_repayments WHERE loan_id = ?', loanId);
+  return { loan: toLoan(row), repaid: sum?.s ?? 0 };
+}
+
+export async function updateLoan(db: SQLiteDatabase, id: number, l: LoanDraft): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const current = await loanTotals(db, id);
+    if (current && l.principal + loanInterest(l.principal, l.interestRate) < current.repaid) {
+      throw new LoanOverpaidError('total due below repaid');
+    }
+    await db.runAsync(
+      `UPDATE loans SET borrower = ?, principal = ?, interest_rate = ?, currency = ?, start_date = ?, due_date = ?, note = ?
+       WHERE id = ?`,
+      l.borrower.trim(),
+      l.principal,
+      l.interestRate,
+      l.currency,
+      l.startDate,
+      l.dueDate,
+      l.note.trim(),
+      id,
+    );
+  });
+}
+
+/** Its repayments go with it (ON DELETE CASCADE). */
+export async function deleteLoan(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.runAsync('DELETE FROM loans WHERE id = ?', id);
+}
+
+/** Checked again inside the transaction, so a double tap cannot repay more than owed. */
+export async function insertRepayment(db: SQLiteDatabase, r: RepaymentDraft): Promise<number> {
+  let id = 0;
+  await db.withTransactionAsync(async () => {
+    const current = await loanTotals(db, r.loanId);
+    if (!current) throw new Error('unknown loan');
+    const due = current.loan.principal + loanInterest(current.loan.principal, current.loan.interestRate);
+    if (current.repaid + r.amount > due) throw new LoanOverpaidError('repayment above remaining');
+    const res = await db.runAsync(
+      'INSERT INTO loan_repayments (loan_id, amount, date, note, created_at) VALUES (?, ?, ?, ?, ?)',
+      r.loanId,
+      r.amount,
+      r.date,
+      r.note.trim(),
+      now(),
+    );
+    id = res.lastInsertRowId;
+  });
+  return id;
+}
+
+export async function deleteRepayment(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.runAsync('DELETE FROM loan_repayments WHERE id = ?', id);
+}
+
 // Settings
 
 export async function setSetting(db: SQLiteDatabase, key: string, value: string): Promise<void> {
@@ -545,7 +673,35 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
 /** Replaces all data with the backup's content, atomically. */
 export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void> {
   await db.withTransactionAsync(async () => {
-    await db.execAsync('DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM recurrings; DELETE FROM accounts;');
+    await db.execAsync(
+      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM recurrings; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
+    );
+    for (const l of b.loans) {
+      await db.runAsync(
+        `INSERT INTO loans (id, borrower, principal, interest_rate, currency, start_date, due_date, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        l.id,
+        l.borrower,
+        l.principal,
+        l.interestRate,
+        l.currency,
+        l.startDate,
+        l.dueDate,
+        l.note,
+        l.createdAt,
+      );
+    }
+    for (const r of b.loanRepayments) {
+      await db.runAsync(
+        'INSERT INTO loan_repayments (id, loan_id, amount, date, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        r.id,
+        r.loanId,
+        r.amount,
+        r.date,
+        r.note,
+        r.createdAt,
+      );
+    }
     for (const a of b.accounts) {
       await db.runAsync(
         'INSERT INTO accounts (id, name, type, color, currency, initial_balance, archived, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

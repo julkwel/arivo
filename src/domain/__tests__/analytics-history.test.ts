@@ -172,6 +172,33 @@ describe('exchange', () => {
     expect(() => validateBackup(null)).toThrow();
   });
 
+  it('keeps loans in v4 backups and defaults them for older files', () => {
+    const base = { app: 'arivo', exportedAt: '', accounts: [], transactions: [], recurrings: [], records: [], settings: {} };
+    const loan = {
+      id: 1,
+      borrower: 'Rakoto',
+      principal: 1000000,
+      interestRate: 10,
+      currency: 'MGA',
+      startDate: '2026-10-01',
+      dueDate: null,
+      note: '',
+      createdAt: '',
+    };
+    const repayment = { id: 1, loanId: 1, amount: 300000, date: '2026-11-01', note: '', createdAt: '' };
+    const b = validateBackup({ ...base, version: 4, loans: [loan], loanRepayments: [repayment] });
+    expect(b.loans).toEqual([loan]);
+    expect(b.loanRepayments).toEqual([repayment]);
+    expect(validateBackup({ ...base, version: 3 })).toMatchObject({ loans: [], loanRepayments: [] });
+    expect(() => validateBackup({ ...base, version: 4, loans: [loan], loanRepayments: [{ ...repayment, loanId: 2 }] })).toThrow(
+      /unknown loan/,
+    );
+    expect(() => validateBackup({ ...base, version: 4, loans: [{ ...loan, principal: 0 }] })).toThrow(/invalid loan/);
+    expect(() => validateBackup({ ...base, version: 4, loans: [loan], loanRepayments: [{ ...repayment, amount: -1 }] })).toThrow(
+      /invalid repayment/,
+    );
+  });
+
   it('upgrades Ariary-only v1 backups', () => {
     const v1 = {
       app: 'arivo',

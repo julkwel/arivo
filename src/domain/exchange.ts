@@ -1,12 +1,14 @@
 import { isValidISODate } from './dates';
+import type { Loan, LoanRepayment } from './loans';
 import { CURRENCY_INFO, DEFAULT_CURRENCY, isCurrency, type NumberLocale } from './money';
 import type { Account, OccurrenceRecord, Recurring, Transaction, TransactionType } from './types';
 
 /**
  * v2: accounts have a currency, transfers a received amount, recurrings an optional fixed rate.
  * v3: incomes and expenses may keep the foreign amount typed and its rate.
+ * v4: loans and their repayments.
  */
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 export interface Backup {
   app: 'arivo';
@@ -16,6 +18,8 @@ export interface Backup {
   transactions: Transaction[];
   recurrings: Recurring[];
   records: OccurrenceRecord[];
+  loans: Loan[];
+  loanRepayments: LoanRepayment[];
   settings: Record<string, string>;
 }
 
@@ -127,6 +131,24 @@ export function validateBackup(data: unknown): Backup {
   }
   for (const rec of b.records) {
     if (!recurringIds.has(rec.recurringId) || !isValidISODate(rec.dueDate)) fail('invalid occurrence');
+  }
+  // Files before v4 have no loans: restoring one leaves no loan, like any other data it lacks.
+  b.loans ??= [];
+  b.loanRepayments ??= [];
+  if (!Array.isArray(b.loans) || !Array.isArray(b.loanRepayments)) fail('invalid loans');
+  const loanIds = new Set<number>();
+  for (const l of b.loans) {
+    if (!isInt(l.id) || !isStr(l.borrower) || !isInt(l.principal) || l.principal <= 0) fail('invalid loan');
+    if (!(typeof l.interestRate === 'number' && l.interestRate >= 0) || !isCurrency(l.currency)) fail(`invalid loan ${l.id}`);
+    if (!isValidISODate(l.startDate) || (l.dueDate != null && !isValidISODate(l.dueDate))) fail(`invalid loan ${l.id}`);
+    l.dueDate ??= null;
+    l.note ??= '';
+    loanIds.add(l.id);
+  }
+  for (const r of b.loanRepayments) {
+    if (!isInt(r.id) || !isInt(r.amount) || r.amount <= 0 || !isValidISODate(r.date)) fail('invalid repayment');
+    if (!loanIds.has(r.loanId)) fail(`repayment ${r.id}: unknown loan`);
+    r.note ??= '';
   }
   if (b.settings != null && typeof b.settings !== 'object') fail('invalid settings');
   return { ...b, version: BACKUP_VERSION, settings: b.settings ?? {} };
