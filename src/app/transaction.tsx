@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, View } from 'react-native';
+import { Image, Modal, Pressable, View } from 'react-native';
 import { deleteTransaction, getInvoiceImage, insertTransaction, updateTransaction } from '../db/repository';
 import { balanceAfterSave } from '../domain/balances';
 import { convertAtRate, defaultRate, parseRate, rateDecimals, rateToInput } from '../domain/foreign';
@@ -188,196 +188,194 @@ export default function TransactionForm() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen title={existing ? t.transaction.edit : t.transaction.new} back>
-        <Segmented
-          value={type}
-          onChange={changeType}
-          colors={{
-            income: theme.income,
-            expense: theme.expense,
-            transfer: theme.transfer,
-          }}
-          options={[
-            { value: 'expense', label: t.types.expense },
-            { value: 'income', label: t.types.income },
-            { value: 'transfer', label: t.types.transfer },
-          ]}
+    <Screen title={existing ? t.transaction.edit : t.transaction.new} back>
+      <Segmented
+        value={type}
+        onChange={changeType}
+        colors={{
+          income: theme.income,
+          expense: theme.expense,
+          transfer: theme.transfer,
+        }}
+        options={[
+          { value: 'expense', label: t.types.expense },
+          { value: 'income', label: t.types.income },
+          { value: 'transfer', label: t.types.transfer },
+        ]}
+      />
+      {!existing && type === 'expense' ? (
+        <Button
+          label={t.scan.button}
+          icon="scan-outline"
+          kind="secondary"
+          onPress={() => router.replace('/scan')}
+          style={{ marginTop: space.md }}
         />
-        {!existing && type === 'expense' ? (
-          <Button
-            label={t.scan.button}
-            icon="scan-outline"
-            kind="secondary"
-            onPress={() => router.replace('/scan')}
-            style={{ marginTop: space.md }}
-          />
-        ) : null}
-        {recurring ? (
-          <Card style={{ marginTop: space.md }}>
-            <AppText variant="caption" muted>
-              {recurring.kind === 'transfer' ? t.transaction.recurringTransfer : t.transaction.recurringPayment}
-            </AppText>
-            <AppText variant="bodyStrong">{recurring.name}</AppText>
-          </Card>
-        ) : null}
-        <View style={{ height: space.lg }} />
-        <Field label={t.transaction.amount}>
-          <Input
-            large
-            value={amount}
-            onChangeText={(v) => {
-              setAmount(v);
-              setError(null);
-            }}
-            keyboardType={keyboard(amountCurrency)}
-            placeholder="0"
-            suffix={currencySymbol(amountCurrency)}
-            autoFocus={!existing}
-          />
-        </Field>
+      ) : null}
+      {recurring ? (
+        <Card style={{ marginTop: space.md }}>
+          <AppText variant="caption" muted>
+            {recurring.kind === 'transfer' ? t.transaction.recurringTransfer : t.transaction.recurringPayment}
+          </AppText>
+          <AppText variant="bodyStrong">{recurring.name}</AppText>
+        </Card>
+      ) : null}
+      <View style={{ height: space.lg }} />
+      <Field label={t.transaction.amount}>
+        <Input
+          large
+          value={amount}
+          onChangeText={(v) => {
+            setAmount(v);
+            setError(null);
+          }}
+          keyboardType={keyboard(amountCurrency)}
+          placeholder="0"
+          suffix={currencySymbol(amountCurrency)}
+          autoFocus={!existing}
+        />
+      </Field>
 
-        {type === 'transfer' ? (
-          <>
-            <AppText variant="caption" muted style={{ marginBottom: space.md }}>
-              {t.transaction.transferHint}
-            </AppText>
-            <Field label={t.transaction.from}>
-              <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
-            </Field>
-            <Field label={t.transaction.to}>
-              <AccountPicker accounts={usable} value={toAccountId} onChange={setToAccountId} exclude={accountId} />
-            </Field>
-            {crossCurrency ? (
-              <Field
-                label={t.transaction.received}
-                hint={t.transaction.receivedHint(
-                  `1 ${currency} = ${money.number(rateBetween(currency, toCurrency, fx.table), 4).replace(/[.,]?0+$/, '')} ${toCurrency}`,
-                )}
-              >
-                <Input
-                  value={received}
-                  onChangeText={(v) => {
-                    setReceived(v);
-                    setError(null);
-                  }}
-                  keyboardType={keyboard(toCurrency)}
-                  placeholder={suggestedReceived != null ? amountToInput(suggestedReceived, toCurrency, lang) : '0'}
-                  suffix={currencySymbol(toCurrency)}
-                />
-              </Field>
-            ) : null}
-            <Field label={`${t.transaction.fee} (${t.common.optional})`} hint={t.transaction.feeHint}>
+      {type === 'transfer' ? (
+        <>
+          <AppText variant="caption" muted style={{ marginBottom: space.md }}>
+            {t.transaction.transferHint}
+          </AppText>
+          <Field label={t.transaction.from}>
+            <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
+          </Field>
+          <Field label={t.transaction.to}>
+            <AccountPicker accounts={usable} value={toAccountId} onChange={setToAccountId} exclude={accountId} />
+          </Field>
+          {crossCurrency ? (
+            <Field
+              label={t.transaction.received}
+              hint={t.transaction.receivedHint(
+                `1 ${currency} = ${money.number(rateBetween(currency, toCurrency, fx.table), 4).replace(/[.,]?0+$/, '')} ${toCurrency}`,
+              )}
+            >
               <Input
-                value={fee}
-                onChangeText={setFee}
-                keyboardType={keyboard(currency)}
-                placeholder="0"
-                suffix={currencySymbol(currency)}
-              />
-            </Field>
-          </>
-        ) : (
-          <>
-            <Field label={t.transaction.account}>
-              <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
-            </Field>
-            <Field label={t.transaction.currency} hint={foreign ? undefined : t.transaction.currencyHint}>
-              <CurrencyPicker
-                value={amountCurrency}
-                onChange={(c) => {
-                  setEntry(c === currency ? null : c);
-                  setRateInput('');
+                value={received}
+                onChangeText={(v) => {
+                  setReceived(v);
                   setError(null);
                 }}
+                keyboardType={keyboard(toCurrency)}
+                placeholder={suggestedReceived != null ? amountToInput(suggestedReceived, toCurrency, lang) : '0'}
+                suffix={currencySymbol(toCurrency)}
               />
             </Field>
-            {foreign ? (
-              <>
-                <Card style={{ marginBottom: space.lg, gap: space.xs }}>
+          ) : null}
+          <Field label={`${t.transaction.fee} (${t.common.optional})`} hint={t.transaction.feeHint}>
+            <Input
+              value={fee}
+              onChangeText={setFee}
+              keyboardType={keyboard(currency)}
+              placeholder="0"
+              suffix={currencySymbol(currency)}
+            />
+          </Field>
+        </>
+      ) : (
+        <>
+          <Field label={t.transaction.account}>
+            <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
+          </Field>
+          <Field label={t.transaction.currency} hint={foreign ? undefined : t.transaction.currencyHint}>
+            <CurrencyPicker
+              value={amountCurrency}
+              onChange={(c) => {
+                setEntry(c === currency ? null : c);
+                setRateInput('');
+                setError(null);
+              }}
+            />
+          </Field>
+          {foreign ? (
+            <>
+              <Card style={{ marginBottom: space.lg, gap: space.xs }}>
+                <AppText variant="caption" muted>
+                  {t.transaction.converted(currency)}
+                </AppText>
+                <AppText variant="h2" color={theme[type]} style={{ fontVariant: ['tabular-nums'] }}>
+                  {converted != null ? money.format(converted, currency) : '—'}
+                </AppText>
+                {rate ? (
                   <AppText variant="caption" muted>
-                    {t.transaction.converted(currency)}
+                    {rateText(rate)}
                   </AppText>
-                  <AppText variant="h2" color={theme[type]} style={{ fontVariant: ['tabular-nums'] }}>
-                    {converted != null ? money.format(converted, currency) : '—'}
+                ) : null}
+                {!rateInput.trim() && autoRate && !autoRate.exact ? (
+                  <AppText variant="caption" color={theme.warning}>
+                    {t.transaction.rateFallback(formatDate(date, lang))}
                   </AppText>
-                  {rate ? (
-                    <AppText variant="caption" muted>
-                      {rateText(rate)}
-                    </AppText>
-                  ) : null}
-                  {!rateInput.trim() && autoRate && !autoRate.exact ? (
-                    <AppText variant="caption" color={theme.warning}>
-                      {t.transaction.rateFallback(formatDate(date, lang))}
-                    </AppText>
-                  ) : null}
-                </Card>
-                <Field
-                  label={t.transaction.rate}
-                  hint={[
-                    rateInput.trim() ? t.transaction.rateManual : '',
-                    autoRate
-                      ? t.transaction.rateDefault(
-                          rateText(autoRate.rate),
-                          t.transaction.rateSources[autoRate.side === 'mid' ? 'market' : autoRate.side],
-                          formatDate(autoRate.date, lang),
-                        )
-                      : t.transaction.rateNone,
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  <Input
-                    value={rateInput}
-                    onChangeText={(v) => {
-                      setRateInput(v);
-                      setError(null);
-                    }}
-                    keyboardType="decimal-pad"
-                    placeholder={autoRate ? rateToInput(autoRate.rate, lang) : '0'}
-                    suffix={currencySymbol(currency)}
-                  />
-                </Field>
-              </>
-            ) : null}
-            <Field label={t.transaction.category}>
-              <CategoryPicker type={type} value={category} onChange={setCategory} />
-            </Field>
-          </>
-        )}
+                ) : null}
+              </Card>
+              <Field
+                label={t.transaction.rate}
+                hint={[
+                  rateInput.trim() ? t.transaction.rateManual : '',
+                  autoRate
+                    ? t.transaction.rateDefault(
+                        rateText(autoRate.rate),
+                        t.transaction.rateSources[autoRate.side === 'mid' ? 'market' : autoRate.side],
+                        formatDate(autoRate.date, lang),
+                      )
+                    : t.transaction.rateNone,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <Input
+                  value={rateInput}
+                  onChangeText={(v) => {
+                    setRateInput(v);
+                    setError(null);
+                  }}
+                  keyboardType="decimal-pad"
+                  placeholder={autoRate ? rateToInput(autoRate.rate, lang) : '0'}
+                  suffix={currencySymbol(currency)}
+                />
+              </Field>
+            </>
+          ) : null}
+          <Field label={t.transaction.category}>
+            <CategoryPicker type={type} value={category} onChange={setCategory} />
+          </Field>
+        </>
+      )}
 
-        <Field label={t.transaction.date}>
-          <DateField value={date} onChange={(d) => d && setDate(d)} />
-        </Field>
-        <Field label={t.transaction.note}>
-          <Input value={note} onChangeText={setNote} placeholder={t.transaction.notePlaceholder} maxLength={120} />
-        </Field>
+      <Field label={t.transaction.date}>
+        <DateField value={date} onChange={(d) => d && setDate(d)} />
+      </Field>
+      <Field label={t.transaction.note}>
+        <Input value={note} onChangeText={setNote} placeholder={t.transaction.notePlaceholder} maxLength={120} />
+      </Field>
 
-        <ErrorText>{error ? t.transaction.errors[error] : null}</ErrorText>
-        <Button label={t.common.save} onPress={save} loading={saving} />
-        {existing?.invoiceId ? (
-          <Button
-            label={t.scan.viewInvoice}
-            kind="secondary"
-            icon="receipt-outline"
-            onPress={async () => setInvoice(await getInvoiceImage(db, existing.invoiceId!))}
-            style={{ marginTop: space.md }}
-          />
-        ) : null}
-        {existing ? (
-          <Button label={t.common.delete} kind="danger" icon="trash-outline" onPress={remove} style={{ marginTop: space.md }} />
-        ) : null}
-        <Modal visible={invoice != null} transparent animationType="fade" onRequestClose={() => setInvoice(null)}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.common.close}
-            style={{ flex: 1, backgroundColor: '#000000E6', padding: space.md }}
-            onPress={() => setInvoice(null)}
-          >
-            {invoice ? <Image source={{ uri: invoice }} style={{ flex: 1 }} resizeMode="contain" /> : null}
-          </Pressable>
-        </Modal>
-      </Screen>
-    </KeyboardAvoidingView>
+      <ErrorText>{error ? t.transaction.errors[error] : null}</ErrorText>
+      <Button label={t.common.save} onPress={save} loading={saving} />
+      {existing?.invoiceId ? (
+        <Button
+          label={t.scan.viewInvoice}
+          kind="secondary"
+          icon="receipt-outline"
+          onPress={async () => setInvoice(await getInvoiceImage(db, existing.invoiceId!))}
+          style={{ marginTop: space.md }}
+        />
+      ) : null}
+      {existing ? (
+        <Button label={t.common.delete} kind="danger" icon="trash-outline" onPress={remove} style={{ marginTop: space.md }} />
+      ) : null}
+      <Modal visible={invoice != null} transparent animationType="fade" onRequestClose={() => setInvoice(null)}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.common.close}
+          style={{ flex: 1, backgroundColor: '#000000E6', padding: space.md }}
+          onPress={() => setInvoice(null)}
+        >
+          {invoice ? <Image source={{ uri: invoice }} style={{ flex: 1 }} resizeMode="contain" /> : null}
+        </Pressable>
+      </Modal>
+    </Screen>
   );
 }

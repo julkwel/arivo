@@ -2,7 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, View } from 'react-native';
 import { insertScannedExpenses } from '../db/repository';
 import { findCategory } from '../domain/categories';
 import { formatNumber, parseAmount, amountToInput, currencySymbol, minorFactor, DEFAULT_CURRENCY, type Currency } from '../domain/money';
@@ -320,195 +320,193 @@ export default function ScanInvoice() {
   const gapColor = gap ? theme.warning : theme.income;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen
-        title={t.scan.title}
-        back
-        right={
-          ocrAvailable ? <IconButton icon="camera-reverse-outline" label={t.scan.retake} onPress={() => setPhase('pick')} /> : undefined
-        }
-      >
-        {readMessage ? (
-          <AppText variant="caption" muted style={{ marginBottom: space.md }}>
-            {readMessage}
-            {foundCurrency ? ` ${t.scan.currencyFound(foundCurrency)}` : ''}
-          </AppText>
-        ) : null}
-        {photo ? (
-          <View style={{ marginBottom: space.lg, gap: space.sm }}>
-            <Button
-              label={showPhoto ? t.scan.hidePhoto : t.scan.photo}
-              icon="image-outline"
-              kind="secondary"
-              onPress={() => setShowPhoto((s) => !s)}
+    <Screen
+      title={t.scan.title}
+      back
+      right={
+        ocrAvailable ? <IconButton icon="camera-reverse-outline" label={t.scan.retake} onPress={() => setPhase('pick')} /> : undefined
+      }
+    >
+      {readMessage ? (
+        <AppText variant="caption" muted style={{ marginBottom: space.md }}>
+          {readMessage}
+          {foundCurrency ? ` ${t.scan.currencyFound(foundCurrency)}` : ''}
+        </AppText>
+      ) : null}
+      {photo ? (
+        <View style={{ marginBottom: space.lg, gap: space.sm }}>
+          <Button
+            label={showPhoto ? t.scan.hidePhoto : t.scan.photo}
+            icon="image-outline"
+            kind="secondary"
+            onPress={() => setShowPhoto((s) => !s)}
+          />
+          {showPhoto ? (
+            <Image
+              source={{ uri: photo.uri }}
+              style={{ width: '100%', aspectRatio: photo.width && photo.height ? photo.width / photo.height : 0.75, borderRadius: 12 }}
+              resizeMode="contain"
             />
-            {showPhoto ? (
-              <Image
-                source={{ uri: photo.uri }}
-                style={{ width: '100%', aspectRatio: photo.width && photo.height ? photo.width / photo.height : 0.75, borderRadius: 12 }}
-                resizeMode="contain"
-              />
-            ) : null}
-          </View>
-        ) : null}
+          ) : null}
+        </View>
+      ) : null}
 
-        <Field label={t.scan.lines}>
-          {lines.map((l, i) => {
-            const cat = findCategory(l.category);
-            return (
-              <Card key={l.key} style={{ gap: space.sm, marginBottom: space.sm }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                  <View style={{ flex: 1 }}>
-                    <Input value={l.label} onChangeText={(v) => update(l.key, { label: v })} placeholder={t.scan.item} />
-                  </View>
-                  <IconButton
-                    icon="trash-outline"
-                    color={theme.expense}
-                    label={t.scan.removeLine}
-                    onPress={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [emptyLine()]))}
+      <Field label={t.scan.lines}>
+        {lines.map((l, i) => {
+          const cat = findCategory(l.category);
+          return (
+            <Card key={l.key} style={{ gap: space.sm, marginBottom: space.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Input value={l.label} onChangeText={(v) => update(l.key, { label: v })} placeholder={t.scan.item} />
+                </View>
+                <IconButton
+                  icon="trash-outline"
+                  color={theme.expense}
+                  label={t.scan.removeLine}
+                  onPress={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [emptyLine()]))}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <View style={{ flex: 0.7, gap: 2 }}>
+                  <AppText variant="caption" muted>
+                    {t.scan.quantity}
+                  </AppText>
+                  <Input value={l.quantity} onChangeText={(v) => update(l.key, { quantity: v })} keyboardType="decimal-pad" />
+                </View>
+                <View style={{ flex: 1.2, gap: 2 }}>
+                  <AppText variant="caption" muted>
+                    {t.scan.unitPrice}
+                  </AppText>
+                  <Input
+                    value={l.unitPrice}
+                    onChangeText={(v) => update(l.key, { unitPrice: v })}
+                    keyboardType={keyboard}
+                    placeholder="0"
                   />
                 </View>
-                <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  <View style={{ flex: 0.7, gap: 2 }}>
-                    <AppText variant="caption" muted>
-                      {t.scan.quantity}
-                    </AppText>
-                    <Input value={l.quantity} onChangeText={(v) => update(l.key, { quantity: v })} keyboardType="decimal-pad" />
-                  </View>
-                  <View style={{ flex: 1.2, gap: 2 }}>
-                    <AppText variant="caption" muted>
-                      {t.scan.unitPrice}
-                    </AppText>
-                    <Input
-                      value={l.unitPrice}
-                      onChangeText={(v) => update(l.key, { unitPrice: v })}
-                      keyboardType={keyboard}
-                      placeholder="0"
-                    />
-                  </View>
-                  <View style={{ flex: 1.3, gap: 2 }}>
-                    <AppText variant="caption" muted>
-                      {t.scan.amount}
-                    </AppText>
-                    <Input
-                      value={l.amount}
-                      onChangeText={(v) => update(l.key, { amount: v })}
-                      keyboardType={keyboard}
-                      placeholder="0"
-                      style={amounts[i] == null && l.amount.trim() ? { color: theme.expense } : undefined}
-                    />
-                  </View>
+                <View style={{ flex: 1.3, gap: 2 }}>
+                  <AppText variant="caption" muted>
+                    {t.scan.amount}
+                  </AppText>
+                  <Input
+                    value={l.amount}
+                    onChangeText={(v) => update(l.key, { amount: v })}
+                    keyboardType={keyboard}
+                    placeholder="0"
+                    style={amounts[i] == null && l.amount.trim() ? { color: theme.expense } : undefined}
+                  />
                 </View>
-                {mode === 'lines' ? (
-                  <View style={{ alignItems: 'flex-start', gap: space.sm }}>
-                    <Chip
-                      icon={cat.icon as IconName}
-                      color={cat.color}
-                      label={`${t.scan.category} : ${t.categories[cat.key]}`}
-                      selected
-                      onPress={() => setOpenCategory((k) => (k === l.key ? null : l.key))}
+              </View>
+              {mode === 'lines' ? (
+                <View style={{ alignItems: 'flex-start', gap: space.sm }}>
+                  <Chip
+                    icon={cat.icon as IconName}
+                    color={cat.color}
+                    label={`${t.scan.category} : ${t.categories[cat.key]}`}
+                    selected
+                    onPress={() => setOpenCategory((k) => (k === l.key ? null : l.key))}
+                  />
+                  {openCategory === l.key ? (
+                    <CategoryPicker
+                      type="expense"
+                      value={l.category}
+                      onChange={(c) => {
+                        update(l.key, { category: c });
+                        setOpenCategory(null);
+                      }}
                     />
-                    {openCategory === l.key ? (
-                      <CategoryPicker
-                        type="expense"
-                        value={l.category}
-                        onChange={(c) => {
-                          update(l.key, { category: c });
-                          setOpenCategory(null);
-                        }}
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
-              </Card>
-            );
-          })}
-          <Button label={t.scan.addLine} icon="add" kind="secondary" onPress={() => setLines((ls) => [...ls, emptyLine()])} />
-        </Field>
-
-        <Card style={{ gap: space.md, marginBottom: space.lg }}>
-          <Field label={t.scan.invoiceTotal} hint={t.scan.invoiceTotalHint}>
-            <Input
-              large
-              value={total}
-              onChangeText={(v) => {
-                setTotal(v);
-                setError(null);
-              }}
-              keyboardType={keyboard}
-              placeholder="0"
-              suffix={currencySymbol(currency)}
-            />
-          </Field>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <AppText muted>{t.scan.linesTotal}</AppText>
-            <AppText variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
-              {money.format(sum, currency)}
-            </AppText>
-          </View>
-          {printed == null ? (
-            <AppText variant="caption" color={theme.warning}>
-              {t.scan.noTotal}
-            </AppText>
-          ) : (
-            <AppText variant="caption" color={gapColor}>
-              {!gap ? t.scan.match : gap > 0 ? t.scan.gapMore(money.format(gap, currency)) : t.scan.gapLess(money.format(-gap, currency))}
-            </AppText>
-          )}
-          {gap ? (
-            <View style={{ gap: space.sm }}>
-              <Button label={t.scan.spreadGap} kind="secondary" icon="git-compare-outline" onPress={spread} />
-              {gap > 0 ? (
-                <Button
-                  label={t.scan.addGapLine}
-                  kind="secondary"
-                  icon="add"
-                  onPress={() =>
-                    setLines((ls) => [
-                      ...ls.filter((l) => l.amount.trim() || l.label.trim()),
-                      { ...emptyLine(), label: t.scan.gapLine, unitPrice: toInput(gap, currency), amount: toInput(gap, currency) },
-                    ])
-                  }
-                />
+                  ) : null}
+                </View>
               ) : null}
-              <Button label={t.scan.useLinesTotal} kind="ghost" icon="checkmark" onPress={() => setTotal(toInput(sum, currency))} />
-            </View>
-          ) : null}
-        </Card>
+            </Card>
+          );
+        })}
+        <Button label={t.scan.addLine} icon="add" kind="secondary" onPress={() => setLines((ls) => [...ls, emptyLine()])} />
+      </Field>
 
-        <Field label={t.scan.saveMode} hint={mode === 'single' ? t.scan.singleHint : t.scan.linesHint}>
-          <Segmented
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'lines', label: t.scan.modes.lines },
-              { value: 'single', label: t.scan.modes.single },
-            ]}
+      <Card style={{ gap: space.md, marginBottom: space.lg }}>
+        <Field label={t.scan.invoiceTotal} hint={t.scan.invoiceTotalHint}>
+          <Input
+            large
+            value={total}
+            onChangeText={(v) => {
+              setTotal(v);
+              setError(null);
+            }}
+            keyboardType={keyboard}
+            placeholder="0"
+            suffix={currencySymbol(currency)}
           />
         </Field>
-        <Field label={t.transaction.account}>
-          <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
-        </Field>
-        <Field label={t.transaction.date}>
-          <DateField value={date} onChange={(d) => d && setDate(d)} />
-        </Field>
-        <Field label={mode === 'single' ? t.transaction.category : t.scan.defaultCategory}>
-          <CategoryPicker type="expense" value={category} onChange={changeDefaultCategory} />
-        </Field>
-        <Field label={t.scan.vendor}>
-          <Input value={vendor} onChangeText={setVendor} placeholder={t.scan.vendorPlaceholder} maxLength={40} />
-        </Field>
-        {photo ? <SwitchRow label={t.scan.keep} hint={t.scan.keepHint} value={keep} onChange={setKeep} /> : null}
-
-        <View style={{ height: space.lg }} />
-        <ErrorText>{error}</ErrorText>
-        <Button label={t.scan.save(count)} onPress={save} loading={saving} disabled={!filled.length || !!gap} />
-        {gap ? (
-          <AppText variant="caption" muted style={{ marginTop: space.sm, textAlign: 'center' }}>
-            {t.scan.errors.gap}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <AppText muted>{t.scan.linesTotal}</AppText>
+          <AppText variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
+            {money.format(sum, currency)}
           </AppText>
+        </View>
+        {printed == null ? (
+          <AppText variant="caption" color={theme.warning}>
+            {t.scan.noTotal}
+          </AppText>
+        ) : (
+          <AppText variant="caption" color={gapColor}>
+            {!gap ? t.scan.match : gap > 0 ? t.scan.gapMore(money.format(gap, currency)) : t.scan.gapLess(money.format(-gap, currency))}
+          </AppText>
+        )}
+        {gap ? (
+          <View style={{ gap: space.sm }}>
+            <Button label={t.scan.spreadGap} kind="secondary" icon="git-compare-outline" onPress={spread} />
+            {gap > 0 ? (
+              <Button
+                label={t.scan.addGapLine}
+                kind="secondary"
+                icon="add"
+                onPress={() =>
+                  setLines((ls) => [
+                    ...ls.filter((l) => l.amount.trim() || l.label.trim()),
+                    { ...emptyLine(), label: t.scan.gapLine, unitPrice: toInput(gap, currency), amount: toInput(gap, currency) },
+                  ])
+                }
+              />
+            ) : null}
+            <Button label={t.scan.useLinesTotal} kind="ghost" icon="checkmark" onPress={() => setTotal(toInput(sum, currency))} />
+          </View>
         ) : null}
-      </Screen>
-    </KeyboardAvoidingView>
+      </Card>
+
+      <Field label={t.scan.saveMode} hint={mode === 'single' ? t.scan.singleHint : t.scan.linesHint}>
+        <Segmented
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'lines', label: t.scan.modes.lines },
+            { value: 'single', label: t.scan.modes.single },
+          ]}
+        />
+      </Field>
+      <Field label={t.transaction.account}>
+        <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
+      </Field>
+      <Field label={t.transaction.date}>
+        <DateField value={date} onChange={(d) => d && setDate(d)} />
+      </Field>
+      <Field label={mode === 'single' ? t.transaction.category : t.scan.defaultCategory}>
+        <CategoryPicker type="expense" value={category} onChange={changeDefaultCategory} />
+      </Field>
+      <Field label={t.scan.vendor}>
+        <Input value={vendor} onChangeText={setVendor} placeholder={t.scan.vendorPlaceholder} maxLength={40} />
+      </Field>
+      {photo ? <SwitchRow label={t.scan.keep} hint={t.scan.keepHint} value={keep} onChange={setKeep} /> : null}
+
+      <View style={{ height: space.lg }} />
+      <ErrorText>{error}</ErrorText>
+      <Button label={t.scan.save(count)} onPress={save} loading={saving} disabled={!filled.length || !!gap} />
+      {gap ? (
+        <AppText variant="caption" muted style={{ marginTop: space.sm, textAlign: 'center' }}>
+          {t.scan.errors.gap}
+        </AppText>
+      ) : null}
+    </Screen>
   );
 }

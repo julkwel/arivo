@@ -3,6 +3,8 @@ import { useRouter } from 'expo-router';
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -110,9 +112,13 @@ export function Screen({
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       {header}
       {scroll ? (
-        <ScrollView contentContainerStyle={content} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
+        // Edge-to-edge Android no longer resizes the window for the keyboard (adjustResize is
+        // ignored): the padding shrinks the list so the focused field scrolls above it.
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
+          <ScrollView contentContainerStyle={content} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+        </KeyboardAvoidingView>
       ) : (
         <View style={[{ flex: 1 }, padded && { paddingHorizontal: space.lg }]}>{children}</View>
       )}
@@ -372,6 +378,11 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
+/** PWA: once the keyboard has opened, bring the focused field back into view. */
+function revealOnWeb(el: HTMLElement) {
+  setTimeout(() => el.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 300);
+}
+
 export function Input(props: TextInputProps & { large?: boolean; suffix?: string }) {
   const { theme } = useApp();
   const { large, suffix, style, ...rest } = props;
@@ -391,6 +402,10 @@ export function Input(props: TextInputProps & { large?: boolean; suffix?: string
           style,
         ]}
         {...rest}
+        onFocus={(e) => {
+          rest.onFocus?.(e);
+          if (Platform.OS === 'web') revealOnWeb(e.target as unknown as HTMLElement);
+        }}
       />
       {suffix ? (
         <AppText variant={large ? 'hero' : 'body'} muted>

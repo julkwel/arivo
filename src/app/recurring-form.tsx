@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { deleteRecurring, insertRecurring, updateRecurring, type RecurringDraft } from '../db/repository';
 import { rateBetween } from '../domain/fx';
 import { amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
@@ -117,138 +117,136 @@ export default function RecurringForm() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen title={existing ? t.recurring.edit : t.recurring.new} back>
-        <Segmented
-          value={kind}
-          onChange={changeKind}
-          colors={{ expense: theme.expense, transfer: theme.transfer }}
-          options={[
-            { value: 'expense', label: t.recurring.kinds.expense },
-            { value: 'transfer', label: t.recurring.kinds.transfer },
-          ]}
+    <Screen title={existing ? t.recurring.edit : t.recurring.new} back>
+      <Segmented
+        value={kind}
+        onChange={changeKind}
+        colors={{ expense: theme.expense, transfer: theme.transfer }}
+        options={[
+          { value: 'expense', label: t.recurring.kinds.expense },
+          { value: 'transfer', label: t.recurring.kinds.transfer },
+        ]}
+      />
+      {transfer ? (
+        <AppText variant="caption" muted style={{ marginTop: space.sm }}>
+          {t.recurring.transferHint}
+        </AppText>
+      ) : null}
+      <View style={{ height: space.lg }} />
+      <Field label={t.recurring.name}>
+        <Input
+          value={name}
+          onChangeText={setName}
+          placeholder={transfer ? t.recurring.transferNamePlaceholder : t.recurring.namePlaceholder}
+          maxLength={40}
         />
-        {transfer ? (
-          <AppText variant="caption" muted style={{ marginTop: space.sm }}>
-            {t.recurring.transferHint}
-          </AppText>
-        ) : null}
-        <View style={{ height: space.lg }} />
-        <Field label={t.recurring.name}>
-          <Input
-            value={name}
-            onChangeText={setName}
-            placeholder={transfer ? t.recurring.transferNamePlaceholder : t.recurring.namePlaceholder}
-            maxLength={40}
-          />
-        </Field>
-        {transfer ? (
-          <>
-            <Field label={t.transaction.from}>
-              <AccountPicker accounts={usable} value={accountId} onChange={changeSource} />
-            </Field>
-            <Field label={t.transaction.to} hint={source ? t.recurring.sameCurrencyHint(source.currency) : undefined}>
-              <AccountPicker
-                accounts={usable.filter((a) => a.currency === source?.currency)}
-                value={toAccountId}
-                onChange={(v) => {
-                  setToAccountId(v);
-                  setError(null);
-                }}
-                exclude={accountId}
-              />
-            </Field>
-          </>
-        ) : (
-          <Field label={t.recurring.currency}>
-            <CurrencyPicker value={currency} onChange={changeCurrency} />
+      </Field>
+      {transfer ? (
+        <>
+          <Field label={t.transaction.from}>
+            <AccountPicker accounts={usable} value={accountId} onChange={changeSource} />
           </Field>
-        )}
-        <Field
-          label={t.recurring.amount}
-          hint={
-            !transfer && currency !== prefs.currency && parsedAmount && (!useRate || parsedRate > 0)
-              ? `${t.recurring.converted} ${money.format(
-                  recurringAmount(
-                    {
-                      amount: parsedAmount,
-                      currency,
-                      rate: useRate ? parsedRate : null,
-                      rateCurrency: useRate ? rateCurrency : null,
-                    },
-                    fx,
-                  ),
-                )}`
-              : undefined
-          }
-        >
-          <Input
-            large
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType={minorFactor(currency) > 1 ? 'decimal-pad' : 'number-pad'}
-            placeholder="0"
-            suffix={currencySymbol(currency)}
-          />
+          <Field label={t.transaction.to} hint={source ? t.recurring.sameCurrencyHint(source.currency) : undefined}>
+            <AccountPicker
+              accounts={usable.filter((a) => a.currency === source?.currency)}
+              value={toAccountId}
+              onChange={(v) => {
+                setToAccountId(v);
+                setError(null);
+              }}
+              exclude={accountId}
+            />
+          </Field>
+        </>
+      ) : (
+        <Field label={t.recurring.currency}>
+          <CurrencyPicker value={currency} onChange={changeCurrency} />
         </Field>
-        {foreign ? (
-          <>
-            <SwitchRow label={t.recurring.fixedRate} hint={t.recurring.fixedRateHint} value={fixedRate} onChange={toggleFixedRate} />
-            {fixedRate ? (
-              <Field label={t.recurring.rate(currency, rateCurrency)}>
-                <Input value={rate} onChangeText={setRate} keyboardType="decimal-pad" suffix={currencySymbol(rateCurrency)} />
-              </Field>
-            ) : null}
-          </>
-        ) : null}
-        <Field label={t.recurring.frequency}>
-          <Wrap>
-            {FREQUENCIES.map((f) => (
-              <Chip key={f} label={t.frequencies[f]} selected={frequency === f} onPress={() => setFrequency(f)} />
-            ))}
-          </Wrap>
-        </Field>
-        <Field label={t.recurring.firstDue}>
-          <DateField value={startDate} onChange={(d) => d && setStartDate(d)} />
-        </Field>
-        <Field label={t.recurring.endDate}>
-          <DateField value={endDate} onChange={setEndDate} allowClear />
-        </Field>
-        {transfer ? null : (
-          <>
-            <Field label={t.recurring.category}>
-              <CategoryPicker type="expense" value={category} onChange={setCategory} />
+      )}
+      <Field
+        label={t.recurring.amount}
+        hint={
+          !transfer && currency !== prefs.currency && parsedAmount && (!useRate || parsedRate > 0)
+            ? `${t.recurring.converted} ${money.format(
+                recurringAmount(
+                  {
+                    amount: parsedAmount,
+                    currency,
+                    rate: useRate ? parsedRate : null,
+                    rateCurrency: useRate ? rateCurrency : null,
+                  },
+                  fx,
+                ),
+              )}`
+            : undefined
+        }
+      >
+        <Input
+          large
+          value={amount}
+          onChangeText={setAmount}
+          keyboardType={minorFactor(currency) > 1 ? 'decimal-pad' : 'number-pad'}
+          placeholder="0"
+          suffix={currencySymbol(currency)}
+        />
+      </Field>
+      {foreign ? (
+        <>
+          <SwitchRow label={t.recurring.fixedRate} hint={t.recurring.fixedRateHint} value={fixedRate} onChange={toggleFixedRate} />
+          {fixedRate ? (
+            <Field label={t.recurring.rate(currency, rateCurrency)}>
+              <Input value={rate} onChangeText={setRate} keyboardType="decimal-pad" suffix={currencySymbol(rateCurrency)} />
             </Field>
-            <Field label={t.recurring.account}>
-              <AccountPicker
-                accounts={accounts.filter((a) => !a.archived || a.id === accountId)}
-                value={accountId}
-                onChange={setAccountId}
-                allowNone
-                noneLabel={t.recurring.anyAccount}
-              />
-            </Field>
-            <Field label={t.recurring.remind}>
-              <Wrap>
-                {[0, 1, 2, 3, 5, 7].map((d) => (
-                  <Chip
-                    key={d}
-                    label={d === 0 ? t.common.today : t.common.days(d)}
-                    selected={remind === d}
-                    onPress={() => setRemind(d)}
-                  />
-                ))}
-              </Wrap>
-            </Field>
-          </>
-        )}
-        <SwitchRow label={t.recurring.active} value={active} onChange={setActive} />
-        <ErrorText>{error}</ErrorText>
-        <Button label={t.common.save} onPress={save} />
-        {existing ? (
-          <Button label={t.common.delete} kind="danger" icon="trash-outline" onPress={remove} style={{ marginTop: space.md }} />
-        ) : null}
-      </Screen>
-    </KeyboardAvoidingView>
+          ) : null}
+        </>
+      ) : null}
+      <Field label={t.recurring.frequency}>
+        <Wrap>
+          {FREQUENCIES.map((f) => (
+            <Chip key={f} label={t.frequencies[f]} selected={frequency === f} onPress={() => setFrequency(f)} />
+          ))}
+        </Wrap>
+      </Field>
+      <Field label={t.recurring.firstDue}>
+        <DateField value={startDate} onChange={(d) => d && setStartDate(d)} />
+      </Field>
+      <Field label={t.recurring.endDate}>
+        <DateField value={endDate} onChange={setEndDate} allowClear />
+      </Field>
+      {transfer ? null : (
+        <>
+          <Field label={t.recurring.category}>
+            <CategoryPicker type="expense" value={category} onChange={setCategory} />
+          </Field>
+          <Field label={t.recurring.account}>
+            <AccountPicker
+              accounts={accounts.filter((a) => !a.archived || a.id === accountId)}
+              value={accountId}
+              onChange={setAccountId}
+              allowNone
+              noneLabel={t.recurring.anyAccount}
+            />
+          </Field>
+          <Field label={t.recurring.remind}>
+            <Wrap>
+              {[0, 1, 2, 3, 5, 7].map((d) => (
+                <Chip
+                  key={d}
+                  label={d === 0 ? t.common.today : t.common.days(d)}
+                  selected={remind === d}
+                  onPress={() => setRemind(d)}
+                />
+              ))}
+            </Wrap>
+          </Field>
+        </>
+      )}
+      <SwitchRow label={t.recurring.active} value={active} onChange={setActive} />
+      <ErrorText>{error}</ErrorText>
+      <Button label={t.common.save} onPress={save} />
+      {existing ? (
+        <Button label={t.common.delete} kind="danger" icon="trash-outline" onPress={remove} style={{ marginTop: space.md }} />
+      ) : null}
+    </Screen>
   );
 }
