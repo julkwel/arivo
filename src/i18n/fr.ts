@@ -413,8 +413,7 @@ export const fr = {
     removePin: 'Supprimer le code PIN',
     biometrics: 'Déverrouiller par biométrie',
     biometricsUnavailable: 'Biométrie indisponible sur cet appareil.',
-    pinHint:
-      "Demandé à l'ouverture et après 30 s en arrière-plan. Arivo est masqué dans les apps récentes et les captures d'écran sont bloquées.",
+    pinHint: "Demandé à l'ouverture et après 30 s en arrière-plan.",
     pinHintWeb:
       "Demandé à l'ouverture et après 30 s en arrière-plan. Version web : les données restent dans ce navigateur, sauvegardez-les régulièrement (JSON).",
     data: 'Données',

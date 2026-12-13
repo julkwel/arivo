@@ -36,13 +36,17 @@ export async function saveAttempts(a: Attempts): Promise<void> {
   await SecureStore.setItemAsync(ATTEMPTS_KEY, JSON.stringify(a));
 }
 
-/** Hides the app in the app switcher: blank preview on Android (FLAG_SECURE, also blocks screenshots), blur on iOS. */
+/**
+ * Blurs the app in the iOS app switcher, screenshots stay allowed. Nothing on Android: hiding
+ * the preview there takes FLAG_SECURE, which also blocks screenshots (users share them).
+ */
 export async function protectAppPreview(on: boolean): Promise<void> {
   try {
     if (Platform.OS === 'ios') {
       await (on ? ScreenCapture.enableAppSwitcherProtectionAsync(0.9) : ScreenCapture.disableAppSwitcherProtectionAsync());
     } else {
-      await (on ? ScreenCapture.preventScreenCaptureAsync('pin') : ScreenCapture.allowScreenCaptureAsync('pin'));
+      // Clears the flag set by versions up to 1.1.0.
+      await ScreenCapture.allowScreenCaptureAsync('pin');
     }
   } catch (e) {
     console.warn('[arivo] app preview protection unavailable', e);
