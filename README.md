@@ -31,7 +31,9 @@ Il faut un JDK 17+ et le SDK Android (`ANDROID_HOME`, par défaut `~/Library/And
 
 Icône et splash : générés depuis le logo officiel `assets/logo.png` par `node scripts/icons.cjs` (icône iOS, icône adaptative Android avec monochrome, favicon, image du splash ; fond `#01022A`). Le prebuild en tire ensuite les mipmap Android.
 
-Signature (`plugins/withReleaseSigning.js`) : la keystore et ses mots de passe restent hors du dépôt, dans `~/.arivo/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sans ce fichier, l'APK est signé avec la keystore de debug. Garder une copie de la keystore : sans elle, impossible de publier une mise à jour.
+Signature (`plugins/withReleaseSigning.js`) : la keystore et ses mots de passe restent hors du dépôt, dans `~/.arivo/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sans ce fichier (ou s'il manque une clé, ou la keystore), le build release échoue : un APK signé avec la clé de debug ne peut pas mettre à jour l'app installée. Les builds debug gardent la keystore de debug. Garder une copie de la keystore : sans elle, impossible de publier une mise à jour.
+
+APK pour téléphones ARM seulement (`plugins/withReleaseAbis.js` et `-PreactNativeArchitectures` dans `scripts/build-apk.sh`) : arm64-v8a et armeabi-v7a, sans x86/x86_64 (émulateurs, quelques Chromebooks), pour un fichier plus léger et moins de téléchargements coupés. Un seul `/arivo.apk` pour tous les téléphones. Les builds debug gardent tous les ABI pour l'émulateur.
 
 ## Landing (https://arivo.evolueoo.com)
 

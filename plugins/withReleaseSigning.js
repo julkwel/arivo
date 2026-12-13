@@ -9,7 +9,9 @@ const { withAppBuildGradle } = require('expo/config-plugins');
  *   storePassword=...
  *   keyAlias=arivo
  *   keyPassword=...
- * Without that file, release builds fall back to the debug keystore.
+ * Without that file (or with a key missing), a release build fails: an APK signed with the
+ * debug key cannot update the installed app, so it must never be published.
+ * Debug builds keep the debug keystore.
  */
 const MARKER = '// arivo-release-signing';
 
@@ -19,7 +21,13 @@ def arivoSigningFile = new File(System.getenv('ARIVO_SIGNING_PROPERTIES') ?: "\$
 if (arivoSigningFile.exists()) {
     arivoSigningFile.withInputStream { arivoSigning.load(it) }
 }
-def arivoHasSigning = arivoSigning.getProperty('storeFile') != null
+def arivoHasSigning = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].every { arivoSigning.getProperty(it) } &&
+    new File(arivoSigning.getProperty('storeFile')).exists()
+gradle.taskGraph.whenReady { graph ->
+    if (!arivoHasSigning && graph.allTasks.any { it.project == project && it.name.contains('Release') }) {
+        throw new GradleException("Release signing missing or incomplete in \${arivoSigningFile}: refusing to sign the release with the debug key.")
+    }
+}
 
 `;
 
@@ -43,7 +51,7 @@ function apply(gradle) {
   return gradle
     .replace(/^android \{/m, `${LOADER}android {`)
     .replace(debugConfig, `$1${RELEASE_CONFIG}`)
-    .replace(releaseSigning, '$1signingConfig arivoHasSigning ? signingConfigs.release : signingConfigs.debug');
+    .replace(releaseSigning, '$1signingConfig signingConfigs.release');
 }
 
 module.exports = function withReleaseSigning(config) {
