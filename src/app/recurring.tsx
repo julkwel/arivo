@@ -8,7 +8,20 @@ import { monthlyEquivalent, nextUnpaid, occurrencesBetween, recurringAmount } fr
 import type { RecurringKind } from '../domain/types';
 import { formatDate, formatMonth } from '../i18n';
 import { useApp } from '../state/AppProvider';
-import { Amount, AppText, Card, Empty, IconBadge, IconButton, Screen, Segmented, SectionTitle, type IconName } from '../ui/components';
+import {
+  Amount,
+  AppText,
+  Card,
+  Empty,
+  FloatingButton,
+  IconBadge,
+  IconButton,
+  Screen,
+  Segmented,
+  SectionTitle,
+  type IconName,
+} from '../ui/components';
+import { showFloatingAdd } from '../ui/floatingAdd';
 import { OccurrenceRow } from '../ui/OccurrenceRow';
 import { space } from '../ui/theme';
 
@@ -49,7 +62,11 @@ export default function RecurringScreen() {
     <Screen
       back
       title={t.recurring.title}
-      right={<IconButton icon="add" label={t.recurring.new} onPress={() => router.push('/recurring-form')} />}
+      floating={
+        showFloatingAdd(recurrings.length) ? (
+          <FloatingButton label={t.recurring.new} onPress={() => router.push('/recurring-form')} />
+        ) : null
+      }
     >
       <Segmented
         value={tab}
