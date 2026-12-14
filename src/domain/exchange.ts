@@ -38,6 +38,11 @@ export interface CSVLabels {
   category: (key: string) => string;
 }
 
+/** Dated export file name, e.g. "arivo-sauvegarde-2026-12-14.json": several exports never overwrite each other. */
+export function exportFileName(base: string, date: string, extension: 'json' | 'csv'): string {
+  return `${base}-${date}.${extension}`;
+}
+
 /** Spreadsheet conventions: French Excel expects ";" between cells and a decimal comma. */
 const CSV_FORMAT: Record<NumberLocale, { separator: string; decimal: string }> = {
   fr: { separator: ';', decimal: ',' },

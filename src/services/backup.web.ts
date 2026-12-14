@@ -2,7 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { exportBackup, restoreBackup, type Snapshot } from '../db/repository';
 import { todayISO } from '../domain/dates';
-import { transactionsToCSV, validateBackup, type CSVLabels } from '../domain/exchange';
+import { exportFileName, transactionsToCSV, validateBackup, type CSVLabels } from '../domain/exchange';
 import type { NumberLocale } from '../domain/money';
 
 // Web (iPhone PWA): no file system nor share sheet module; exports are file downloads
@@ -21,13 +21,20 @@ function download(name: string, content: string, mimeType: string): void {
 }
 
 export async function shareBackup(db: SQLiteDatabase, fileName: string): Promise<void> {
+  await saveBackup(db, fileName);
+}
+
+/** Same contract as on Android (file name, or null when cancelled): here a direct download, never cancelled. */
+export async function saveBackup(db: SQLiteDatabase, fileName: string): Promise<string | null> {
+  const name = exportFileName(fileName, todayISO(), 'json');
   const backup = await exportBackup(db);
-  download(`${fileName}-${todayISO()}.json`, JSON.stringify(backup, null, 2), 'application/json');
+  download(name, JSON.stringify(backup, null, 2), 'application/json');
+  return name;
 }
 
 export async function shareCSV(snapshot: Snapshot, fileName: string, labels: CSVLabels, locale: NumberLocale): Promise<void> {
   const csv = '﻿' + transactionsToCSV(snapshot.transactions, snapshot.accounts, labels, locale);
-  download(`${fileName}-${todayISO()}.csv`, csv, 'text/csv');
+  download(exportFileName(fileName, todayISO(), 'csv'), csv, 'text/csv');
 }
 
 export async function pickBackup() {
