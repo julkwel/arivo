@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { dueDate, earlyRepayment, type CreditState, type EarlyMode, type ScheduleRow } from '../domain/credit';
-import { currencySymbol, parseAmount } from '../domain/money';
+import { bankGap, dueDate, earlyRepayment, payoff, type CreditState, type EarlyMode, type ScheduleRow } from '../domain/credit';
+import { currencySymbol, parseAmount, type Currency } from '../domain/money';
 import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { Amount, AppText, Card, Divider, Field, Input, Segmented } from './components';
@@ -27,6 +27,12 @@ export function TextLine({ label, value, color, strong }: { label: string; value
 export function usePercent() {
   const { t, money } = useApp();
   return (value: number, decimals = 2) => t.common.percent(money.number(value, decimals));
+}
+
+/** Penalty rate: "5 %", "2,5 %". */
+function usePenaltyRate() {
+  const percent = usePercent();
+  return (rate: number | null) => percent(rate ?? 0, Number.isInteger(rate) ? 0 : 2);
 }
 
 /** One credit in the list: bank, what is left, payments made and the capital progress. */
@@ -109,7 +115,7 @@ export function ScheduleTable({ rows, firstDue, paid = 0 }: { rows: ScheduleRow[
 /** What a one-off payment now, or a higher monthly payment, would save on the rest of the credit. */
 export function EarlyRepaymentCard({ state }: { state: CreditState }) {
   const { t, theme, lang, money } = useApp();
-  const percent = usePercent();
+  const penaltyRate = usePenaltyRate();
   const { credit } = state;
   const [lump, setLump] = useState('');
   const [newPayment, setNewPayment] = useState('');
@@ -166,16 +172,10 @@ export function EarlyRepaymentCard({ state }: { state: CreditState }) {
           <AmountLine label={t.credits.earlySaved} value={res.interestSaved} color={theme.income} strong={!res.penalty} />
           {res.penalty > 0 ? (
             <>
-              <AmountLine label={t.credits.earlyPenalty(percent(credit.prepaymentPenalty ?? 0))} value={-res.penalty} color={theme.expense} />
+              <AmountLine label={t.credits.earlyPenalty(penaltyRate(credit.prepaymentPenalty))} value={res.penalty} color={theme.expense} />
               <Divider />
               <AmountLine label={t.credits.earlyNet} value={res.netSaved} color={res.netSaved > 0 ? theme.income : theme.expense} strong />
-              <AppText variant="caption" color={res.netSaved > 0 ? theme.income : theme.expense}>
-                {res.netSaved > 0
-                  ? t.credits.earlyWorth(money.format(res.netSaved, credit.currency))
-                  : res.netSaved < 0
-                    ? t.credits.earlyNotWorth(money.format(-res.netSaved, credit.currency))
-                    : t.credits.earlyEven}
-              </AppText>
+              <NetVerdict net={res.netSaved} currency={credit.currency} />
             </>
           ) : credit.prepaymentPenalty == null && lumpValue > 0 ? (
             <AppText variant="caption" muted>
@@ -202,6 +202,60 @@ export function EarlyRepaymentCard({ state }: { state: CreditState }) {
       ) : null}
       <AppText variant="caption" muted style={{ marginTop: space.sm }}>
         {t.credits.earlyHint}
+      </AppText>
+    </Card>
+  );
+}
+
+/** Worth it / not worth it, once the penalty is paid. */
+function NetVerdict({ net, currency }: { net: number; currency: Currency }) {
+  const { t, theme, money } = useApp();
+  return (
+    <AppText variant="caption" color={net > 0 ? theme.income : theme.expense}>
+      {net > 0
+        ? t.credits.earlyWorth(money.format(net, currency))
+        : net < 0
+          ? t.credits.earlyNotWorth(money.format(-net, currency))
+          : t.credits.earlyEven}
+    </AppText>
+  );
+}
+
+/** What clears the credit today: the capital left plus the penalty on it. */
+export function PayoffCard({ state }: { state: CreditState }) {
+  const { t, theme, lang, money } = useApp();
+  const penaltyRate = usePenaltyRate();
+  const { credit } = state;
+  const p = payoff(state);
+  if (!p) return null;
+  const gap = bankGap(state);
+  // The bank's figure counts only when no payment fell due since its date.
+  const bank = gap && gap.paidAtDate === state.paid ? payoff(state, gap.bank) : null;
+  return (
+    <Card style={{ gap: space.md }}>
+      <AmountLine label={t.credits.remaining} value={p.capital} />
+      {p.penalty > 0 ? <AmountLine label={t.credits.payoffPenalty(penaltyRate(credit.prepaymentPenalty))} value={p.penalty} color={theme.expense} /> : null}
+      <Divider />
+      <AmountLine label={t.credits.payoffTotal} value={p.total} strong />
+      <AppText variant="caption">{t.credits.payoffInterest(money.format(p.interestSaved, credit.currency))}</AppText>
+      {p.penalty > 0 ? (
+        <>
+          <AmountLine label={t.credits.earlyNet} value={p.netSaved} color={p.netSaved > 0 ? theme.income : theme.expense} strong />
+          <NetVerdict net={p.netSaved} currency={credit.currency} />
+        </>
+      ) : credit.prepaymentPenalty == null ? (
+        <AppText variant="caption" muted>
+          {t.credits.earlyNoPenalty}
+        </AppText>
+      ) : null}
+      {bank ? (
+        <>
+          <Divider />
+          <AmountLine label={t.credits.payoffBank(formatDate(credit.bankRemainingDate ?? '', lang))} value={bank.total} />
+        </>
+      ) : null}
+      <AppText variant="caption" muted>
+        {t.credits.payoffHint}
       </AppText>
     </Card>
   );

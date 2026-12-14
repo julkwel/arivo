@@ -4,7 +4,7 @@ import { bankGap, creditRecurring, creditState } from '../domain/credit';
 import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { AppText, BigAmount, Button, Card, Divider, IconButton, ListRow, Screen, SectionTitle } from '../ui/components';
-import { EarlyRepaymentCard, ScheduleTable, TextLine, usePercent } from '../ui/credits';
+import { EarlyRepaymentCard, PayoffCard, ScheduleTable, TextLine, usePercent } from '../ui/credits';
 import { AmountLine, LoanProgress } from '../ui/loans';
 import { space } from '../ui/theme';
 
@@ -165,6 +165,8 @@ export default function CreditDetail() {
 
           {!state.done ? (
             <>
+              <SectionTitle>{t.credits.payoff}</SectionTitle>
+              <PayoffCard state={state} />
               <SectionTitle>{t.credits.early}</SectionTitle>
               <EarlyRepaymentCard state={state} />
             </>

@@ -13,6 +13,7 @@ import {
   monthsBetween,
   paymentCount,
   paymentsMadeBy,
+  payoff,
   realRate,
   simulate,
   suggestedPenalty,
@@ -271,6 +272,34 @@ describe('early repayment', () => {
     expect(run('shorter').netSaved).toBeGreaterThan(0);
     expect(run('lower').netSaved).toBeGreaterThan(0);
     expect(run('lower').netSaved).toBeLessThan(run('shorter').netSaved);
+  });
+});
+
+describe('paying the credit off today', () => {
+  it('pays the capital left plus 5 % of it on the MCB credit', () => {
+    const s = creditState(mcb(), TODAY);
+    const p = payoff(s)!;
+    expect(p.capital).toBe(s.remaining);
+    expect(p.penalty).toBe(Math.round(s.remaining * 0.05));
+    expect(p.total).toBe(s.remaining + p.penalty);
+    // The interest left is what the remaining payments carry beyond the capital.
+    expect(p.interestSaved).toBe(s.remainingToPay - s.remaining);
+    expect(p.netSaved).toBe(p.interestSaved - p.penalty);
+    expect(p.netSaved).toBeGreaterThan(0);
+  });
+
+  it("works from the bank's figure, without a penalty, and not once paid", () => {
+    const s = creditState(mcb(), TODAY);
+    expect(payoff(s, 36_000_000)).toMatchObject({ capital: 36_000_000, penalty: 1_800_000, total: 37_800_000 });
+    expect(payoff(creditState(mcb({ prepaymentPenalty: null }), TODAY))).toMatchObject({ penalty: 0, total: s.remaining });
+    expect(payoff(creditState(mcb(), '2029-09-02'))).toBeNull();
+    expect(payoff(creditState(mcb({ monthlyPayment: 1_000 }), TODAY))).toBeNull();
+  });
+
+  it('is not worth it when little interest is left', () => {
+    // 2 payments before the end: 5 % of the capital left is more than its interest.
+    const p = payoff(creditState(mcb(), '2029-07-02'))!;
+    expect(p.netSaved).toBeLessThan(0);
   });
 });
 

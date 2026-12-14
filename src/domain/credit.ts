@@ -448,6 +448,30 @@ export function earlyRepayment(input: EarlyInput): EarlyResult | null {
   };
 }
 
+export interface Payoff {
+  /** Capital left, what clears the credit before the penalty. */
+  capital: number;
+  /** Penalty on the whole capital left. */
+  penalty: number;
+  /** capital + penalty: what to pay the bank today. */
+  total: number;
+  /** Interest of the payments left, no longer due. */
+  interestSaved: number;
+  /** interestSaved − penalty. */
+  netSaved: number;
+}
+
+/**
+ * Paying the whole credit off today: the capital left (the calculated one, or `capital` such
+ * as the bank's figure) plus the penalty on it. Null when nothing is left or there is no rate.
+ */
+export function payoff(state: CreditState, capital = state.remaining): Payoff | null {
+  if (!state.rate || state.done || capital <= 0) return null;
+  const penalty = prepaymentPenaltyOf(capital, state.credit.prepaymentPenalty);
+  const interestSaved = interestOf(state.schedule.slice(state.paid));
+  return { capital, penalty, total: capital + penalty, interestSaved, netSaved: interestSaved - penalty };
+}
+
 // ---------------------------------------------------------------------------
 // Link with the recurring payments
 
