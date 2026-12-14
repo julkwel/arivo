@@ -131,12 +131,18 @@ export default function RecurringScreen() {
           <SectionTitle>{t.recurring.schedule}</SectionTitle>
           <Card style={{ paddingVertical: space.xs }}>
             {occurrences.length === 0 ? (
-              <Empty
-                icon="calendar-outline"
-                text={recurrings.length ? t.recurring.emptySchedule : t.recurring.emptyTemplates}
-                action={t.recurring.new}
-                onAction={() => router.push('/recurring-form')}
-              />
+              // With recurrings, a month without due dates needs no button: the floating one is there.
+              recurrings.length ? (
+                <Empty icon="calendar-outline" text={t.recurring.emptySchedule} />
+              ) : (
+                <Empty
+                  icon="calendar-outline"
+                  text={t.recurring.emptyTemplates}
+                  action={t.recurring.new}
+                  onAction={() => router.push('/recurring-form')}
+                  actionKind="primary"
+                />
+              )
             ) : (
               occurrences.map((o) => <OccurrenceRow key={`${o.recurring.id}-${o.dueDate}`} occurrence={o} />)
             )}
@@ -180,6 +186,7 @@ export default function RecurringScreen() {
                 text={t.recurring.emptyTemplates}
                 action={t.recurring.new}
                 onAction={() => router.push('/recurring-form')}
+                actionKind="primary"
               />
             ) : (
               recurrings.map((r) => {
