@@ -214,6 +214,37 @@ export const MIGRATIONS: string[] = [
   );
   ALTER TABLE transactions ADD COLUMN invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL;
   `,
+  // v8: fixed incomes (salary, rent received), received by hand like expenses are paid.
+  // recurrings is rebuilt (SQLite cannot alter a CHECK) with the same ids, so payments
+  // and records keep pointing to it; existing rows stay expenses or transfers.
+  `
+  CREATE TABLE recurrings_v8 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense','income','transfer')),
+    name TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL,
+    rate REAL CHECK (rate IS NULL OR rate > 0),
+    rate_currency TEXT,
+    frequency TEXT NOT NULL CHECK (frequency IN ('weekly','monthly','quarterly','yearly')),
+    start_date TEXT NOT NULL,
+    end_date TEXT,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    to_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    category TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    remind_days_before INTEGER NOT NULL DEFAULT 2,
+    created_at TEXT NOT NULL,
+    CHECK ((rate IS NULL) = (rate_currency IS NULL))
+  );
+  INSERT INTO recurrings_v8 (id, kind, name, amount, currency, rate, rate_currency, frequency, start_date, end_date,
+    account_id, to_account_id, category, active, remind_days_before, created_at)
+  SELECT id, kind, name, amount, currency, rate, rate_currency, frequency, start_date, end_date,
+    account_id, to_account_id, category, active, remind_days_before, created_at
+  FROM recurrings;
+  DROP TABLE recurrings;
+  ALTER TABLE recurrings_v8 RENAME TO recurrings;
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

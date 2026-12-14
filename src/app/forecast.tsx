@@ -15,6 +15,8 @@ function alertText(a: Alert, t: Dictionary, money: MoneyFormat): string {
       return t.forecast.alertOverdue(a.count, money.format(a.amount));
     case 'dueSoon':
       return t.forecast.alertDueSoon(a.occurrence.recurring.name, t.forecast.inDays(a.days));
+    case 'incomeLate':
+      return t.forecast.alertIncomeLate(a.occurrence.recurring.name, a.days);
     case 'negativeProjection':
       return t.forecast.alertNegative(money.format(a.amount));
     case 'lowDailyBudget':
@@ -27,6 +29,7 @@ function alertText(a: Alert, t: Dictionary, money: MoneyFormat): string {
 const ALERT_ICON: Record<Alert['kind'], IconName> = {
   overdue: 'alert-circle',
   dueSoon: 'time-outline',
+  incomeLate: 'hourglass-outline',
   negativeProjection: 'trending-down',
   lowDailyBudget: 'speedometer-outline',
   negativeAccount: 'card-outline',
@@ -63,6 +66,9 @@ export default function ForecastScreen() {
       <Card style={{ marginTop: space.xl, gap: space.sm }}>
         <Line label={t.forecast.currentBalance} value={f.balance} />
         <Line label={t.forecast.pending} value={-f.pendingTotal} color={theme.expense} />
+        {f.expectedIncome.length ? (
+          <Line label={t.forecast.expectedIncome} value={f.expectedIncomeTotal} color={theme.income} />
+        ) : null}
         <Divider />
         <Line
           label={t.forecast.endOfMonth}
@@ -123,18 +129,22 @@ export default function ForecastScreen() {
                 alignItems: 'center',
               }}
             >
-              <Ionicons name={ALERT_ICON[a.kind]} size={20} color={a.kind === 'dueSoon' ? theme.warning : theme.expense} />
+              <Ionicons
+                name={ALERT_ICON[a.kind]}
+                size={20}
+                color={a.kind === 'dueSoon' || a.kind === 'incomeLate' ? theme.warning : theme.expense}
+              />
               <AppText style={{ flex: 1 }}>{alertText(a, t, money)}</AppText>
             </View>
           ))
         )}
       </Card>
 
-      {f.pending.length ? (
+      {f.pending.length || f.expectedIncome.length ? (
         <>
           <SectionTitle>{t.forecast.schedule}</SectionTitle>
           <Card style={{ paddingVertical: space.xs }}>
-            {f.pending.map((o) => (
+            {[...f.pending, ...f.expectedIncome].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map((o) => (
               <OccurrenceRow key={`${o.recurring.id}-${o.dueDate}`} occurrence={o} />
             ))}
           </Card>

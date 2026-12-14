@@ -381,7 +381,28 @@ export async function insertRecurring(db: SQLiteDatabase, r: RecurringDraft): Pr
   return res.lastInsertRowId;
 }
 
+export class KindLockedError extends Error {}
+
+/**
+ * The kind of a recurring with paid or skipped occurrences cannot change: its history
+ * (expenses paid, incomes received, transfers made) would silently mean something else.
+ */
 export async function updateRecurring(db: SQLiteDatabase, id: number, r: RecurringDraft): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const current = await db.getFirstAsync<{ kind: string }>('SELECT kind FROM recurrings WHERE id = ?', id);
+    if (current && current.kind !== r.kind && (await recurringHasRecords(db, id))) {
+      throw new KindLockedError('recurring has records');
+    }
+    await writeRecurring(db, id, r);
+  });
+}
+
+export async function recurringHasRecords(db: SQLiteDatabase, id: number): Promise<boolean> {
+  const used = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM occurrence_records WHERE recurring_id = ?', id);
+  return !!used && used.n > 0;
+}
+
+async function writeRecurring(db: SQLiteDatabase, id: number, r: RecurringDraft): Promise<void> {
   await db.runAsync(
     `UPDATE recurrings SET kind = ?, name = ?, amount = ?, currency = ?, rate = ?, rate_currency = ?, frequency = ?,
      start_date = ?, end_date = ?, account_id = ?, to_account_id = ?, category = ?, active = ?, remind_days_before = ? WHERE id = ?`,
@@ -435,7 +456,7 @@ export async function payOccurrence(db: SQLiteDatabase, r: Recurring, dueDate: I
     const transfer = r.kind === 'transfer';
     if (transfer && (p.toAccountId == null || p.toAccountId === p.accountId)) throw new Error('transfer needs two accounts');
     const txId = await insertTransaction(db, {
-      type: transfer ? 'transfer' : 'expense',
+      type: r.kind,
       amount: p.amount,
       fee: 0,
       toAmount: null,

@@ -9,8 +9,9 @@ import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, Transa
  * v4: loans and their repayments.
  * v5: recurring transfers (recurrings have a kind and a destination account).
  * v6: photos of scanned invoices kept by the user, linked from their expenses.
+ * v7: recurring incomes (kind 'income').
  */
-export const BACKUP_VERSION = 6;
+export const BACKUP_VERSION = 7;
 
 export interface Backup {
   app: 'arivo';
@@ -144,7 +145,7 @@ export function validateBackup(data: unknown): Backup {
     // Files before v5 only have expenses.
     r.kind ??= 'expense';
     r.toAccountId ??= null;
-    if (r.kind !== 'expense' && r.kind !== 'transfer') fail(`invalid recurring kind ${r.kind}`);
+    if (!['expense', 'income', 'transfer'].includes(r.kind)) fail(`invalid recurring kind ${r.kind}`);
     if (r.toAccountId != null && !accountIds.has(r.toAccountId)) fail(`recurring ${r.id}: unknown destination account`);
     recurringIds.add(r.id);
   }

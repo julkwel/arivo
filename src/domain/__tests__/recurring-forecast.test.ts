@@ -196,4 +196,63 @@ describe('forecast', () => {
     });
     expect(low.alerts.map((a) => a.kind)).toEqual(['lowDailyBudget']);
   });
+
+  describe('fixed incomes', () => {
+    const salary = recurring({
+      kind: 'income',
+      name: 'Salaire',
+      amount: 400000,
+      startDate: '2026-12-30',
+      accountId: bank.id,
+      category: 'salary',
+      createdAt: '2026-12-01T00:00:00Z',
+    });
+
+    it('adds the incomes expected this month to the projection and daily budget', () => {
+      const rent = recurring({ amount: 300000, startDate: '2026-12-20', createdAt: '2026-12-01T00:00:00Z' });
+      const f = computeForecast({ ...base, recurrings: [rent, salary] });
+      expect(f.balance).toBe(900000);
+      expect(f.pendingTotal).toBe(300000);
+      expect(f.pending.map((o) => o.recurring.name)).toEqual(['Loyer']);
+      expect(f.expectedIncomeTotal).toBe(400000);
+      expect(f.expectedIncome.map((o) => o.dueDate)).toEqual(['2026-12-30']);
+      expect(f.projectedEndOfMonth).toBe(1000000);
+      expect(f.dailyBudget).toBe(Math.floor(1000000 / 21));
+    });
+
+    it('ignores incomes received on an account left out of the total', () => {
+      const f = computeForecast({ ...base, recurrings: [{ ...salary, accountId: savings.id }] });
+      expect(f.expectedIncomeTotal).toBe(0);
+      expect(f.projectedEndOfMonth).toBe(900000);
+    });
+
+    it('a received income counts once, in the balance', () => {
+      const early = { ...salary, startDate: '2026-12-10' };
+      const received = tx({ type: 'income', amount: 400000, accountId: bank.id, date: '2026-12-10', recurringId: early.id });
+      const f = computeForecast({
+        ...base,
+        transactions: [...base.transactions, received],
+        recurrings: [early],
+        records: [paid(early, '2026-12-10')],
+      });
+      expect(f.balance).toBe(1300000);
+      expect(f.expectedIncomeTotal).toBe(0);
+      expect(f.projectedEndOfMonth).toBe(1300000);
+      // Deleting the income transaction deletes its record: the income is expected again.
+      const undone = computeForecast({ ...base, recurrings: [early] });
+      expect(undone.expectedIncomeTotal).toBe(400000);
+    });
+
+    it('warns about a late income and keeps it out of the next payment', () => {
+      const late = { ...salary, startDate: '2026-12-08' };
+      const f = computeForecast({ ...base, recurrings: [late] });
+      expect(f.nextPayment).toBeNull();
+      expect(f.alerts).toEqual([{ kind: 'incomeLate', occurrence: expect.objectContaining({ dueDate: '2026-12-08' }), days: 3 }]);
+      // Still expected: it counts in the projection until received or skipped.
+      expect(f.expectedIncomeTotal).toBe(400000);
+      const skipped = computeForecast({ ...base, recurrings: [late], records: [paid(late, '2026-12-08', 'skipped')] });
+      expect(skipped.alerts).toEqual([]);
+      expect(skipped.expectedIncomeTotal).toBe(0);
+    });
+  });
 });

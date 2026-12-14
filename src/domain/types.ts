@@ -67,8 +67,11 @@ export interface Invoice {
 
 export type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 
-/** An expense paid by hand, or a transfer between two accounts made automatically on its due date. */
-export type RecurringKind = 'expense' | 'transfer';
+/**
+ * An expense paid by hand, an income received by hand (salary), or a transfer between two
+ * accounts made automatically on its due date.
+ */
+export type RecurringKind = 'expense' | 'income' | 'transfer';
 
 export interface Recurring {
   id: number;
@@ -87,7 +90,7 @@ export interface Recurring {
   /** First due date. */
   startDate: ISODate;
   endDate: ISODate | null;
-  /** Account paid from; the source account of a transfer. */
+  /** Account paid from (received on, for an income); the source account of a transfer. */
   accountId: number | null;
   /** Destination account of a transfer, null for expenses. */
   toAccountId: number | null;

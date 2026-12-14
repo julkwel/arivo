@@ -82,6 +82,6 @@ describe('migration v7', () => {
     `);
     await migrate(adapter(raw));
     expect(raw.prepare('SELECT id, amount, invoice_id FROM transactions').all()).toEqual([{ id: 1, amount: 5000, invoice_id: null }]);
-    expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: 7 });
+    expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
   });
 });
