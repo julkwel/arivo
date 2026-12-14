@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { totalBalance } from '../../domain/balances';
+import { creditState } from '../../domain/credit';
 import { goalStates, reservedTotal } from '../../domain/goals';
 import { loanStates, summarizeLoans } from '../../domain/loans';
 import type { Account } from '../../domain/types';
@@ -12,13 +13,14 @@ import { ACCOUNT_ICONS } from '../../ui/pickers';
 import { space } from '../../ui/theme';
 
 export default function Accounts() {
-  const { t, theme, accounts, balances, prefs, transactions, fx, loans, loanRepayments, goals, goalContributions, today } = useApp();
+  const { t, theme, accounts, balances, prefs, transactions, fx, loans, loanRepayments, goals, goalContributions, credits, today } = useApp();
   const router = useRouter();
   const [showArchived, setShowArchived] = useState(false);
   const active = accounts.filter((a) => !a.archived);
   const archived = accounts.filter((a) => a.archived);
   const total = totalBalance(accounts, balances, { excludeSavings: prefs.excludeSavings }, fx);
   const loansLeft = summarizeLoans(loanStates(loans, loanRepayments, today)).remaining;
+  const creditsLeft = credits.reduce((s, c) => s + creditState(c, today).remaining, 0);
   const activeGoals = goals.filter((g) => !g.archived).length;
   const reserved = reservedTotal(goalStates(goals, goalContributions, today));
 
@@ -81,6 +83,20 @@ export default function Accounts() {
             </AppText>
           </View>
           {loans.length ? <Amount value={loansLeft} currency="MGA" /> : null}
+          <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
+        </View>
+      </Card>
+      <SectionTitle>{t.credits.entry}</SectionTitle>
+      <Card onPress={() => router.push('/credits')}>
+        <View style={styles.row}>
+          <IconBadge icon="business-outline" color={theme.expense} size={44} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="bodyStrong">{t.credits.title}</AppText>
+            <AppText variant="caption" muted>
+              {credits.length ? `${t.credits.count(credits.length)} · ${t.credits.remaining.toLowerCase()}` : t.credits.new}
+            </AppText>
+          </View>
+          {credits.length ? <Amount value={creditsLeft} currency="MGA" /> : null}
           <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
         </View>
       </Card>

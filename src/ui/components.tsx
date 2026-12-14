@@ -431,6 +431,8 @@ export function Input(props: TextInputProps & { large?: boolean; suffix?: string
         style={[
           {
             flex: 1,
+            // Web: an <input> keeps its default width otherwise and pushes the suffix out.
+            minWidth: 0,
             color: theme.text,
             fontSize: large ? 34 : 16,
             fontWeight: large ? '300' : '400',

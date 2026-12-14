@@ -45,10 +45,13 @@ function Navigator() {
           <Stack.Screen name="repayment" options={modal} />
           <Stack.Screen name="goal-form" options={modal} />
           <Stack.Screen name="contribution" options={modal} />
+          <Stack.Screen name="credit-form" options={modal} />
           <Stack.Screen name="loans" />
           <Stack.Screen name="loan" />
           <Stack.Screen name="goals" />
           <Stack.Screen name="goal" />
+          <Stack.Screen name="credits" />
+          <Stack.Screen name="credit" />
           <Stack.Screen name="forecast" />
           <Stack.Screen name="analytics" />
           <Stack.Screen name="recurring" />

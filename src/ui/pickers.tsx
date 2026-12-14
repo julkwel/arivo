@@ -165,12 +165,21 @@ export function CalendarModal({
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={[styles.calendar, { backgroundColor: theme.surface }]} onPress={() => {}}>
           <View style={styles.calHeader}>
-            <Pressable hitSlop={10} onPress={() => setMonth(addMonths(month, -1))}>
+            {/* A year at a time too: a credit's dates can be years away. */}
+            <Pressable hitSlop={10} accessibilityLabel={t.common.previousYear} onPress={() => setMonth(addMonths(month, -12))}>
+              <Ionicons name="play-back-outline" size={18} color={theme.textMuted} />
+            </Pressable>
+            <Pressable hitSlop={10} accessibilityLabel={t.common.previous} onPress={() => setMonth(addMonths(month, -1))}>
               <Ionicons name="chevron-back" size={22} color={theme.text} />
             </Pressable>
-            <AppText variant="h2">{formatMonth(month.slice(0, 7), lang)}</AppText>
-            <Pressable hitSlop={10} onPress={() => setMonth(addMonths(month, 1))}>
+            <AppText variant="h2" style={{ flex: 1, textAlign: 'center' }}>
+              {formatMonth(month.slice(0, 7), lang)}
+            </AppText>
+            <Pressable hitSlop={10} accessibilityLabel={t.common.next} onPress={() => setMonth(addMonths(month, 1))}>
               <Ionicons name="chevron-forward" size={22} color={theme.text} />
+            </Pressable>
+            <Pressable hitSlop={10} accessibilityLabel={t.common.nextYear} onPress={() => setMonth(addMonths(month, 12))}>
+              <Ionicons name="play-forward-outline" size={18} color={theme.textMuted} />
             </Pressable>
           </View>
           <View style={styles.grid}>
