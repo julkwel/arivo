@@ -14,6 +14,7 @@ import {
   paymentsMadeBy,
   realRate,
   simulate,
+  suggestedPenalty,
   validateCredit,
   type Credit,
 } from '../credit';
@@ -33,6 +34,7 @@ function mcb(p: Partial<Credit> = {}): Credit {
     deferralCapitalized: true,
     bankRemaining: null,
     bankRemainingDate: null,
+    prepaymentPenalty: 5,
     recurringId: null,
     note: '',
     createdAt: '',
@@ -267,5 +269,19 @@ describe('credit validation', () => {
     expect(validateCredit({ ...draft(), monthlyPayment: 1_000_000 })).toBe('paymentTooLow');
     expect(validateCredit({ ...draft(), bankRemaining: -5 })).toBe('invalidBankRemaining');
     expect(validateCredit({ ...draft(), bankRemainingDate: '2026-02-30' })).toBe('invalidDate');
+    expect(validateCredit({ ...draft(), prepaymentPenalty: -1 })).toBe('invalidPenalty');
+    expect(validateCredit({ ...draft(), prepaymentPenalty: Number.NaN })).toBe('invalidPenalty');
+    expect(validateCredit({ ...draft(), prepaymentPenalty: 101 })).toBe('invalidPenalty');
+    expect(validateCredit({ ...draft(), prepaymentPenalty: null })).toBeNull();
+    expect(validateCredit({ ...draft(), prepaymentPenalty: 0 })).toBeNull();
+  });
+
+  it('proposes the penalty of known banks by name', () => {
+    expect(suggestedPenalty('MCB')).toBe(5);
+    expect(suggestedPenalty(' mcb Ivato ')).toBe(5);
+    expect(suggestedPenalty('MCB-Madagascar')).toBe(5);
+    expect(suggestedPenalty('BNI')).toBeNull();
+    expect(suggestedPenalty('AMCBX')).toBeNull();
+    expect(suggestedPenalty('')).toBeNull();
   });
 });

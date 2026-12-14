@@ -291,6 +291,11 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  // v11: early repayment penalty of a credit, in percent of the capital repaid ahead.
+  `
+  ALTER TABLE credits ADD COLUMN prepayment_penalty REAL
+    CHECK (prepayment_penalty IS NULL OR (prepayment_penalty >= 0 AND prepayment_penalty <= 100));
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

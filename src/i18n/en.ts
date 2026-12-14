@@ -640,6 +640,9 @@ export const en: Dictionary = {
     bankRemaining: 'Remaining according to the bank',
     bankRemainingHint: 'The remaining capital the bank shows (statement, app). Used to spot a gap with the calculation.',
     bankRemainingDate: 'Date of this figure',
+    penalty: 'Early repayment penalty',
+    penaltyHint: 'In % of the capital repaid early (of what is left when paying everything off). Empty: not counted.',
+    penaltySuggested: (bank: string, rate: string) => `${rate} suggested for ${bank}: check your contract.`,
     note: 'Note',
     notePlaceholder: 'E.g. home loan, file number…',
     remaining: 'Remaining (calculated)',
@@ -723,6 +726,7 @@ export const en: Dictionary = {
       paymentTooLow: 'These payments do not repay the capital: check the amounts and the dates.',
       invalidRate: 'Invalid rate (between 0 and 100 %).',
       invalidBankRemaining: 'Invalid amount.',
+      invalidPenalty: 'Invalid penalty (between 0 and 100 %).',
     },
   },
   exports: {

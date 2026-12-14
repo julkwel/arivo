@@ -25,6 +25,11 @@ export interface Credit {
   /** Remaining capital according to the bank, at `bankRemainingDate`; null = not given. */
   bankRemaining: number | null;
   bankRemainingDate: ISODate | null;
+  /**
+   * Early repayment penalty in percent of the capital repaid ahead (5 = 5 %); null = unknown.
+   * Paying everything off, the penalty applies to the whole remaining capital.
+   */
+  prepaymentPenalty: number | null;
   /** Recurring payment created from this credit (its monthly payment as a due date), if any. */
   recurringId: number | null;
   note: string;
@@ -475,7 +480,20 @@ export type CreditError =
   | 'lastBeforeFirst'
   | 'paymentTooLow'
   | 'invalidRate'
-  | 'invalidBankRemaining';
+  | 'invalidBankRemaining'
+  | 'invalidPenalty';
+
+const isPenalty = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+
+/** Early repayment penalties of known banks, in percent of the capital repaid ahead. */
+const BANK_PENALTIES: Record<string, number> = { MCB: 5 };
+
+/** Penalty proposed for a bank by its name ("MCB", "mcb Ivato" → 5), null when unknown. */
+export function suggestedPenalty(bank: string): number | null {
+  const words = bank.toUpperCase().split(/[^A-Z0-9]+/);
+  const known = Object.keys(BANK_PENALTIES).find((b) => words.includes(b));
+  return known ? BANK_PENALTIES[known] : null;
+}
 
 /** Longest schedule accepted: 50 years of monthly payments. */
 export const MAX_PAYMENTS = 600;
@@ -494,5 +512,6 @@ export function validateCredit(d: CreditDraft): CreditError | null {
     return 'paymentTooLow';
   }
   if (d.bankRemaining != null && (!Number.isSafeInteger(d.bankRemaining) || d.bankRemaining < 0)) return 'invalidBankRemaining';
+  if (d.prepaymentPenalty != null && !isPenalty(d.prepaymentPenalty)) return 'invalidPenalty';
   return null;
 }

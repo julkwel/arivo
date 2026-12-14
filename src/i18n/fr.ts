@@ -642,6 +642,9 @@ export const fr = {
     bankRemaining: 'Restant dû selon la banque',
     bankRemainingHint: 'Le capital restant dû indiqué par la banque (relevé, appli). Sert à repérer un écart avec le calcul.',
     bankRemainingDate: 'Date de ce chiffre',
+    penalty: 'Pénalité de remboursement anticipé',
+    penaltyHint: 'En % du capital remboursé par anticipation (du restant dû pour un solde total). Vide : non comptée.',
+    penaltySuggested: (bank: string, rate: string) => `${rate} proposé pour ${bank} : vérifiez dans votre contrat.`,
     note: 'Note',
     notePlaceholder: 'Ex. prêt immobilier, n° de dossier…',
     remaining: 'Restant dû (calculé)',
@@ -726,6 +729,7 @@ export const fr = {
       paymentTooLow: 'Ces mensualités ne remboursent pas le capital : vérifiez les montants et les dates.',
       invalidRate: 'Taux invalide (entre 0 et 100 %).',
       invalidBankRemaining: 'Montant invalide.',
+      invalidPenalty: 'Pénalité invalide (entre 0 et 100 %).',
     },
   },
   exports: {

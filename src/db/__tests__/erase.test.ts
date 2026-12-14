@@ -30,6 +30,7 @@ describe('eraseAllData', () => {
       deferralCapitalized: true,
       bankRemaining: null,
       bankRemainingDate: null,
+      prepaymentPenalty: 5,
       recurringId: null,
       note: '',
     });

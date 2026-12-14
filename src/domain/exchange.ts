@@ -14,8 +14,9 @@ import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, Transa
  * v7: recurring incomes (kind 'income').
  * v8: savings goals and their contributions.
  * v9: bank credits (fixed monthly payment, optional link to their recurring).
+ * v10: credits have an optional early repayment penalty (percent).
  */
-export const BACKUP_VERSION = 9;
+export const BACKUP_VERSION = 10;
 
 export interface Backup {
   app: 'arivo';
@@ -216,6 +217,11 @@ export function validateBackup(data: unknown): Backup {
     c.bankRemainingDate ??= null;
     if (c.bankRemaining != null && (!isInt(c.bankRemaining) || c.bankRemaining < 0)) fail(`invalid credit ${c.id}`);
     if (c.bankRemainingDate != null && !isValidISODate(c.bankRemainingDate)) fail(`invalid credit ${c.id}`);
+    // Files before v10 have no penalty: unknown.
+    c.prepaymentPenalty ??= null;
+    if (c.prepaymentPenalty != null && !(typeof c.prepaymentPenalty === 'number' && c.prepaymentPenalty >= 0 && c.prepaymentPenalty <= 100)) {
+      fail(`invalid credit ${c.id}`);
+    }
     c.recurringId ??= null;
     if (c.recurringId != null && !recurringIds.has(c.recurringId)) fail(`credit ${c.id}: unknown recurring`);
     c.note ??= '';

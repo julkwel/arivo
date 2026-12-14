@@ -120,6 +120,7 @@ interface CreditRow {
   deferral_capitalized: number;
   bank_remaining: number | null;
   bank_remaining_date: string | null;
+  prepayment_penalty: number | null;
   recurring_id: number | null;
   note: string;
   created_at: string;
@@ -250,6 +251,7 @@ const toCredit = (r: CreditRow): Credit => ({
   deferralCapitalized: !!r.deferral_capitalized,
   bankRemaining: r.bank_remaining,
   bankRemainingDate: r.bank_remaining_date,
+  prepaymentPenalty: r.prepayment_penalty,
   recurringId: r.recurring_id,
   note: r.note,
   createdAt: r.created_at,
@@ -697,7 +699,7 @@ export async function deleteRepayment(db: SQLiteDatabase, id: number): Promise<v
 // Credits
 
 const CREDIT_COLUMNS = `bank, principal, currency, disbursement_date, first_payment_date, last_payment_date, monthly_payment,
-  annual_rate, deferral_capitalized, bank_remaining, bank_remaining_date, note`;
+  annual_rate, deferral_capitalized, bank_remaining, bank_remaining_date, prepayment_penalty, note`;
 
 const creditValues = (c: CreditDraft) => [
   c.bank.trim(),
@@ -711,12 +713,13 @@ const creditValues = (c: CreditDraft) => [
   c.deferralCapitalized ? 1 : 0,
   c.bankRemaining,
   c.bankRemaining == null ? null : c.bankRemainingDate,
+  c.prepaymentPenalty,
   c.note.trim(),
 ];
 
 export async function insertCredit(db: SQLiteDatabase, c: CreditDraft): Promise<number> {
   const r = await db.runAsync(
-    `INSERT INTO credits (${CREDIT_COLUMNS}, recurring_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO credits (${CREDIT_COLUMNS}, recurring_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ...creditValues(c),
     c.recurringId,
     now(),
@@ -728,7 +731,8 @@ export async function insertCredit(db: SQLiteDatabase, c: CreditDraft): Promise<
 export async function updateCredit(db: SQLiteDatabase, id: number, c: CreditDraft): Promise<void> {
   await db.runAsync(
     `UPDATE credits SET bank = ?, principal = ?, currency = ?, disbursement_date = ?, first_payment_date = ?, last_payment_date = ?,
-     monthly_payment = ?, annual_rate = ?, deferral_capitalized = ?, bank_remaining = ?, bank_remaining_date = ?, note = ? WHERE id = ?`,
+     monthly_payment = ?, annual_rate = ?, deferral_capitalized = ?, bank_remaining = ?, bank_remaining_date = ?,
+     prepayment_penalty = ?, note = ? WHERE id = ?`,
     ...creditValues(c),
     id,
   );
@@ -1140,7 +1144,7 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
     }
     for (const c of b.credits) {
       await db.runAsync(
-        `INSERT INTO credits (id, ${CREDIT_COLUMNS}, recurring_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO credits (id, ${CREDIT_COLUMNS}, recurring_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         c.id,
         ...creditValues(c),
         c.recurringId,
