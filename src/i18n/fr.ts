@@ -97,6 +97,10 @@ export const fr = {
     one: (code: string) => `1 ${code}`,
     convertedNote: (currency: string, date: string) => `Totaux convertis en ${currency} (cours du ${date})`,
   },
+  fab: {
+    open: 'Ajouter',
+    hint: 'Ouvre le menu : dépense, revenu, virement ou récurrents. Appui long : nouvelle dépense.',
+  },
   tabs: {
     dashboard: 'Accueil',
     transactions: 'Historique',

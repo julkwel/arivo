@@ -96,6 +96,10 @@ export const en: Dictionary = {
     one: (code: string) => `1 ${code}`,
     convertedNote: (currency: string, date: string) => `Totals converted to ${currency} (rates of ${date})`,
   },
+  fab: {
+    open: 'Add',
+    hint: 'Opens the menu: expense, income, transfer or recurring. Long press: new expense.',
+  },
   tabs: {
     dashboard: 'Home',
     transactions: 'History',
