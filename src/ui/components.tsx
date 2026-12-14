@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type StyleProp,
   type TextInputProps,
   type TextStyle,
@@ -20,6 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { currencySymbol, type Currency } from '../domain/money';
 import { useApp } from '../state/AppProvider';
+import { floatingCompact } from './floatingAdd';
 import { radius, space } from './theme';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -76,6 +78,7 @@ export function Screen({
   title,
   back,
   right,
+  floating,
   scroll = true,
   padded = true,
 }: {
@@ -83,6 +86,8 @@ export function Screen({
   title?: string;
   back?: boolean;
   right?: ReactNode;
+  /** Drawn over the content, outside the scroll (e.g. a FloatingButton). */
+  floating?: ReactNode;
   scroll?: boolean;
   padded?: boolean;
 }) {
@@ -122,6 +127,7 @@ export function Screen({
       ) : (
         <View style={[{ flex: 1 }, padded && { paddingHorizontal: space.lg }]}>{children}</View>
       )}
+      {floating}
     </View>
   );
 }
@@ -199,6 +205,37 @@ export function Button({
       <AppText variant="bodyStrong" color={fg}>
         {label}
       </AppText>
+    </Pressable>
+  );
+}
+
+/**
+ * Filled button floating at the bottom right of a screen (pass it to `Screen floating`).
+ * Narrow screens get a round icon only; the label stays for screen readers.
+ * The 120 px bottom padding of `Screen` keeps the last row above it.
+ */
+export function FloatingButton({ label, icon = 'add', onPress }: { label: string; icon?: IconName; onPress: () => void }) {
+  const { theme } = useApp();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const compact = floatingCompact(width);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.floating,
+        compact && styles.floatingCompact,
+        { bottom: insets.bottom + space.lg, backgroundColor: theme.accent, opacity: pressed ? 0.85 : 1 },
+      ]}
+    >
+      <Ionicons name={icon} size={compact ? 28 : 20} color={theme.onAccent} />
+      {compact ? null : (
+        <AppText variant="bodyStrong" color={theme.onAccent} numberOfLines={1}>
+          {label}
+        </AppText>
+      )}
     </Pressable>
   );
 }
@@ -502,7 +539,20 @@ export function IconBadge({ icon, color, size = 40 }: { icon: IconName; color: s
   );
 }
 
-export function Empty({ icon, text, action, onAction }: { icon: IconName; text: string; action?: string; onAction?: () => void }) {
+export function Empty({
+  icon,
+  text,
+  action,
+  onAction,
+  actionKind = 'secondary',
+}: {
+  icon: IconName;
+  text: string;
+  action?: string;
+  onAction?: () => void;
+  /** 'primary' when the action is the screen's main way in (nothing else to add with). */
+  actionKind?: 'primary' | 'secondary';
+}) {
   const { theme } = useApp();
   return (
     <View style={styles.empty}>
@@ -510,7 +560,7 @@ export function Empty({ icon, text, action, onAction }: { icon: IconName; text: 
       <AppText muted style={{ textAlign: 'center' }}>
         {text}
       </AppText>
-      {action && onAction ? <Button label={action} onPress={onAction} kind="secondary" icon="add" /> : null}
+      {action && onAction ? <Button label={action} onPress={onAction} kind={actionKind} icon="add" /> : null}
     </View>
   );
 }
@@ -576,6 +626,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.xl,
     borderRadius: radius.md,
   },
+  floating: {
+    position: 'absolute',
+    right: space.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    height: 52,
+    maxWidth: 280,
+    paddingHorizontal: space.xl,
+    borderRadius: 26,
+    shadowColor: '#000',
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  floatingCompact: { width: 56, height: 56, borderRadius: 28, paddingHorizontal: 0, justifyContent: 'center' },
   iconButton: {
     width: 40,
     height: 40,
