@@ -52,6 +52,7 @@ function Navigator() {
           <Stack.Screen name="goal" />
           <Stack.Screen name="credits" />
           <Stack.Screen name="credit" />
+          <Stack.Screen name="credit-simulator" />
           <Stack.Screen name="forecast" />
           <Stack.Screen name="analytics" />
           <Stack.Screen name="recurring" />

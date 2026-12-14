@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { View } from 'react-native';
 import { creditState } from '../domain/credit';
 import { useApp } from '../state/AppProvider';
-import { AppText, BigAmount, Card, Divider, Empty, IconButton, Screen, SectionTitle } from '../ui/components';
+import { AppText, BigAmount, Card, Divider, Empty, IconButton, ListRow, Screen, SectionTitle } from '../ui/components';
 import { CreditRow } from '../ui/credits';
 import { space } from '../ui/theme';
 
@@ -35,6 +35,10 @@ export default function Credits() {
         ) : (
           <Empty icon="business-outline" text={t.credits.empty} action={t.credits.new} onAction={add} actionKind="primary" />
         )}
+      </Card>
+
+      <Card style={{ paddingVertical: space.xs, marginTop: space.lg }}>
+        <ListRow icon="calculator-outline" label={t.credits.simulator} onPress={() => router.push('/credit-simulator')} />
       </Card>
 
       <AppText variant="caption" muted style={{ marginTop: space.lg }}>

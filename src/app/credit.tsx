@@ -3,7 +3,7 @@ import { bankGap, creditState } from '../domain/credit';
 import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { AppText, BigAmount, Card, Divider, IconButton, Screen, SectionTitle } from '../ui/components';
-import { TextLine, usePercent } from '../ui/credits';
+import { EarlyRepaymentCard, ScheduleTable, TextLine, usePercent } from '../ui/credits';
 import { AmountLine, LoanProgress } from '../ui/loans';
 import { space } from '../ui/theme';
 
@@ -131,6 +131,16 @@ export default function CreditDetail() {
               {t.credits.costPercent(percent(state.costRatio * 100, 1))}
             </AppText>
           </Card>
+
+          {!state.done ? (
+            <>
+              <SectionTitle>{t.credits.early}</SectionTitle>
+              <EarlyRepaymentCard state={state} />
+            </>
+          ) : null}
+
+          <SectionTitle>{t.credits.schedule}</SectionTitle>
+          <ScheduleTable rows={state.schedule} firstDue={credit.firstPaymentDate} paid={state.paid} />
         </>
       )}
 
