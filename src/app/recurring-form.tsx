@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { deleteRecurring, insertRecurring, updateRecurring, type RecurringDraft } from '../db/repository';
+import { deleteRecurring, insertRecurring, KindLockedError, updateRecurring, type RecurringDraft } from '../db/repository';
+import { categoriesFor } from '../domain/categories';
 import { rateBetween } from '../domain/fx';
 import { amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
 import { recurringAmount, validateRecurringTransfer } from '../domain/recurring';
@@ -15,7 +16,7 @@ import { alert } from '../ui/alert';
 const FREQUENCIES: Frequency[] = ['weekly', 'monthly', 'quarterly', 'yearly'];
 
 export default function RecurringForm() {
-  const { t, theme, lang, today, accounts, recurrings, prefs, fx, money, mutate } = useApp();
+  const { t, theme, lang, today, accounts, recurrings, records, prefs, fx, money, mutate } = useApp();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const existing = id ? recurrings.find((r) => r.id === Number(id)) : undefined;
@@ -39,6 +40,14 @@ export default function RecurringForm() {
   const [error, setError] = useState<string | null>(null);
 
   const transfer = kind === 'transfer';
+  const income = kind === 'income';
+  // Its history would silently mean something else (see updateRecurring).
+  const kindLocked = !!existing && records.some((r) => r.recurringId === existing.id);
+  const namePlaceholder = transfer
+    ? t.recurring.transferNamePlaceholder
+    : income
+      ? t.recurring.incomeNamePlaceholder
+      : t.recurring.namePlaceholder;
   const usable = accounts.filter((a) => !a.archived || a.id === accountId || a.id === toAccountId);
   const source = accounts.find((a) => a.id === accountId);
   // A transfer is in the currency of its two accounts.
@@ -61,8 +70,11 @@ export default function RecurringForm() {
   };
 
   const changeKind = (k: RecurringKind) => {
+    if (kindLocked && k !== existing?.kind) return setError(t.recurring.kindLocked);
     setKind(k);
     setError(null);
+    if (k !== 'transfer' && !categoriesFor(k).some((c) => c.key === category)) setCategory(k === 'income' ? 'salary' : 'housing');
+    if (k === 'income' && !existing) setRemind(0);
     if (k === 'transfer' && accountId == null) setAccountId(usable[0]?.id ?? null);
   };
 
@@ -97,8 +109,13 @@ export default function RecurringForm() {
       active,
       remindDaysBefore: transfer ? 0 : remind,
     };
-    await mutate((db) => (existing ? updateRecurring(db, existing.id, draft) : insertRecurring(db, draft)));
-    router.back();
+    try {
+      await mutate((db) => (existing ? updateRecurring(db, existing.id, draft) : insertRecurring(db, draft)));
+      router.back();
+    } catch (e) {
+      if (e instanceof KindLockedError) return setError(t.recurring.kindLocked);
+      throw e;
+    }
   };
 
   const remove = () => {
@@ -121,15 +138,16 @@ export default function RecurringForm() {
       <Segmented
         value={kind}
         onChange={changeKind}
-        colors={{ expense: theme.expense, transfer: theme.transfer }}
+        colors={{ expense: theme.expense, income: theme.income, transfer: theme.transfer }}
         options={[
           { value: 'expense', label: t.recurring.kinds.expense },
+          { value: 'income', label: t.recurring.kinds.income },
           { value: 'transfer', label: t.recurring.kinds.transfer },
         ]}
       />
-      {transfer ? (
+      {transfer || income ? (
         <AppText variant="caption" muted style={{ marginTop: space.sm }}>
-          {t.recurring.transferHint}
+          {transfer ? t.recurring.transferHint : t.recurring.incomeHint}
         </AppText>
       ) : null}
       <View style={{ height: space.lg }} />
@@ -137,7 +155,7 @@ export default function RecurringForm() {
         <Input
           value={name}
           onChangeText={setName}
-          placeholder={transfer ? t.recurring.transferNamePlaceholder : t.recurring.namePlaceholder}
+          placeholder={namePlaceholder}
           maxLength={40}
         />
       </Field>
@@ -216,15 +234,15 @@ export default function RecurringForm() {
       {transfer ? null : (
         <>
           <Field label={t.recurring.category}>
-            <CategoryPicker type="expense" value={category} onChange={setCategory} />
+            <CategoryPicker type={income ? 'income' : 'expense'} value={category} onChange={setCategory} />
           </Field>
-          <Field label={t.recurring.account}>
+          <Field label={income ? t.recurring.incomeAccount : t.recurring.account}>
             <AccountPicker
               accounts={accounts.filter((a) => !a.archived || a.id === accountId)}
               value={accountId}
               onChange={setAccountId}
               allowNone
-              noneLabel={t.recurring.anyAccount}
+              noneLabel={income ? t.recurring.anyAccountIncome : t.recurring.anyAccount}
             />
           </Field>
           <Field label={t.recurring.remind}>

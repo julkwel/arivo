@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { findCategory } from '../../domain/categories';
 import { addDays, addMonths, endOfMonth, startOfMonth } from '../../domain/dates';
 import { monthlyEquivalent, nextUnpaid, occurrencesBetween, recurringAmount } from '../../domain/recurring';
+import type { RecurringKind } from '../../domain/types';
 import { formatDate, formatMonth } from '../../i18n';
 import { useApp } from '../../state/AppProvider';
 import { Amount, AppText, Card, Empty, IconBadge, IconButton, Screen, Segmented, SectionTitle, type IconName } from '../../ui/components';
@@ -29,11 +30,20 @@ export default function RecurringScreen() {
         : [],
     [recurrings, records, month, today],
   );
-  // Totals are fixed expenses: transfers move money between accounts, they cost nothing.
-  const monthlyTotal = recurrings.filter((r) => r.active && r.kind !== 'transfer').reduce((s, r) => s + monthlyEquivalent(r, fx), 0);
-  const expenses = occurrences.filter((o) => o.recurring.kind !== 'transfer');
-  const monthTotal = expenses.filter((o) => o.status !== 'skipped').reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
-  const monthPaid = expenses.filter((o) => o.status === 'paid').reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
+  // Totals are fixed expenses and incomes: transfers move money between accounts, they cost nothing.
+  const monthly = (kind: RecurringKind) =>
+    recurrings.filter((r) => r.active && r.kind === kind).reduce((s, r) => s + monthlyEquivalent(r, fx), 0);
+  const expenseMonthly = monthly('expense');
+  const incomeMonthly = monthly('income');
+  const hasIncome = recurrings.some((r) => r.kind === 'income');
+  const sum = (kind: RecurringKind, paidOnly: boolean) =>
+    occurrences
+      .filter((o) => o.recurring.kind === kind && (paidOnly ? o.status === 'paid' : o.status !== 'skipped'))
+      .reduce((s, o) => s + recurringAmount(o.recurring, fx), 0);
+  const monthTotal = sum('expense', false);
+  const monthPaid = sum('expense', true);
+  const incomeExpected = sum('income', false);
+  const incomeReceived = sum('income', true);
 
   return (
     <Screen
@@ -56,18 +66,36 @@ export default function RecurringScreen() {
             <AppText variant="h2">{formatMonth(month.slice(0, 7), lang)}</AppText>
             <IconButton icon="chevron-forward" label={t.common.next} onPress={() => setMonth(addMonths(month, 1))} />
           </View>
-          <Card style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <View>
-              <AppText variant="caption" muted>
-                {t.status.paid}
-              </AppText>
-              <Amount value={monthPaid} variant="h2" color={theme.income} />
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <AppText variant="caption" muted>
-                {t.common.total}
-              </AppText>
-              <Amount value={monthTotal} variant="h2" />
+          <Card style={{ gap: space.md }}>
+            {hasIncome ? (
+              <View style={styles.between}>
+                <View>
+                  <AppText variant="caption" muted>
+                    {t.recurring.received}
+                  </AppText>
+                  <Amount value={incomeReceived} variant="h2" color={theme.income} />
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <AppText variant="caption" muted>
+                    {t.recurring.expected}
+                  </AppText>
+                  <Amount value={incomeExpected} variant="h2" />
+                </View>
+              </View>
+            ) : null}
+            <View style={styles.between}>
+              <View>
+                <AppText variant="caption" muted>
+                  {t.status.paid}
+                </AppText>
+                <Amount value={monthPaid} variant="h2" color={hasIncome ? theme.expense : theme.income} />
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <AppText variant="caption" muted>
+                  {t.common.total}
+                </AppText>
+                <Amount value={monthTotal} variant="h2" />
+              </View>
             </View>
           </Card>
 
@@ -98,11 +126,34 @@ export default function RecurringScreen() {
         </>
       ) : (
         <>
-          <Card style={{ marginTop: space.lg }}>
-            <AppText variant="caption" muted>
-              {t.recurring.monthlyTotal}
-            </AppText>
-            <Amount value={monthlyTotal} variant="hero" />
+          <Card style={{ marginTop: space.lg, gap: space.sm }}>
+            {hasIncome ? (
+              <>
+                <View style={styles.between}>
+                  <AppText muted>{t.recurring.expenseTotal}</AppText>
+                  <Amount value={-expenseMonthly} color={theme.expense} variant="bodyStrong" />
+                </View>
+                <View style={styles.between}>
+                  <AppText muted>{t.recurring.incomeTotal}</AppText>
+                  <Amount value={incomeMonthly} color={theme.income} variant="bodyStrong" />
+                </View>
+                <View style={styles.between}>
+                  <AppText variant="bodyStrong">{t.recurring.netMonthly}</AppText>
+                  <Amount
+                    value={incomeMonthly - expenseMonthly}
+                    color={incomeMonthly < expenseMonthly ? theme.expense : theme.text}
+                    variant="h2"
+                  />
+                </View>
+              </>
+            ) : (
+              <>
+                <AppText variant="caption" muted>
+                  {t.recurring.monthlyTotal}
+                </AppText>
+                <Amount value={expenseMonthly} variant="hero" />
+              </>
+            )}
           </Card>
           <Card style={{ marginTop: space.md, paddingVertical: space.xs }}>
             {recurrings.length === 0 ? (
@@ -115,8 +166,9 @@ export default function RecurringScreen() {
             ) : (
               recurrings.map((r) => {
                 const next = nextUnpaid(r, records, today);
-                const cat = findCategory(r.category);
                 const transfer = r.kind === 'transfer';
+                const income = r.kind === 'income';
+                const cat = findCategory(r.category, income ? 'income' : 'expense');
                 return (
                   <Pressable
                     key={r.id}
@@ -137,7 +189,7 @@ export default function RecurringScreen() {
                         {r.name}
                       </AppText>
                       <AppText variant="caption" muted numberOfLines={1}>
-                        {transfer ? `${t.recurring.kinds.transfer} · ` : ''}
+                        {transfer || income ? `${t.recurring.kinds[r.kind]} · ` : ''}
                         {t.frequencies[r.frequency]}
                         {!r.active
                           ? ` · ${t.recurring.inactive}`
@@ -147,7 +199,10 @@ export default function RecurringScreen() {
                       </AppText>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <AppText variant="bodyStrong">{money.format(r.amount, r.currency)}</AppText>
+                      <AppText variant="bodyStrong" color={income ? theme.income : undefined}>
+                        {income ? '+' : ''}
+                        {money.format(r.amount, r.currency)}
+                      </AppText>
                       <AppText variant="caption" muted>
                         ≈ {money.format(monthlyEquivalent(r, fx))} {t.recurring.perMonth}
                       </AppText>
@@ -170,6 +225,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginVertical: space.lg,
+  },
+  between: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   row: {
     flexDirection: 'row',

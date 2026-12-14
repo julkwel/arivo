@@ -36,6 +36,8 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [accounts, transactions, app.recurrings, app.records, today, prefs.excludeSavings, prefs.lowBudgetThreshold, fx],
   );
+  // Fixed expenses (−) and incomes (+) still due this month, by date.
+  const upcoming = [...forecast.pending, ...forecast.expectedIncome].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const month = periodTotals(mainTransactions, startOfMonth(today), endOfMonth(today));
   const distribution = accountDistribution(accounts, balances, scope, fx);
   const hasSavings = accounts.some((a) => a.type === 'savings' && !a.archived);
@@ -140,19 +142,29 @@ export default function Dashboard() {
         {t.dashboard.upcomingFixed}
       </SectionTitle>
       <Card>
-        {forecast.pending.length === 0 ? (
+        {upcoming.length === 0 ? (
           <AppText muted>{t.dashboard.noUpcoming}</AppText>
         ) : (
           <>
-            {forecast.pending.slice(0, 4).map((o) => (
+            {upcoming.slice(0, 4).map((o) => (
               <OccurrenceRow key={`${o.recurring.id}-${o.dueDate}`} occurrence={o} />
             ))}
-            <View style={[styles.between, { marginTop: space.sm }]}>
-              <AppText variant="caption" muted>
-                {t.forecast.pending}
-              </AppText>
-              <Amount value={forecast.pendingTotal} color={theme.expense} />
-            </View>
+            {forecast.pending.length ? (
+              <View style={[styles.between, { marginTop: space.sm }]}>
+                <AppText variant="caption" muted>
+                  {t.forecast.pending}
+                </AppText>
+                <Amount value={-forecast.pendingTotal} color={theme.expense} />
+              </View>
+            ) : null}
+            {forecast.expectedIncome.length ? (
+              <View style={[styles.between, { marginTop: space.xs }]}>
+                <AppText variant="caption" muted>
+                  {t.forecast.expectedIncome}
+                </AppText>
+                <Amount value={forecast.expectedIncomeTotal} color={theme.income} signed />
+              </View>
+            ) : null}
           </>
         )}
       </Card>

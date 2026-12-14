@@ -11,7 +11,7 @@ import { AppText, IconBadge, type IconName } from './components';
 import { radius, space } from './theme';
 import { alert } from './alert';
 
-export function StatusBadge({ status }: { status: Occurrence['status'] }) {
+export function StatusBadge({ status, income }: { status: Occurrence['status']; income?: boolean }) {
   const { theme, t } = useApp();
   const color = {
     paid: theme.income,
@@ -22,14 +22,14 @@ export function StatusBadge({ status }: { status: Occurrence['status'] }) {
   return (
     <View style={[styles.badge, { backgroundColor: color + '22' }]}>
       <AppText variant="label" color={color}>
-        {t.status[status]}
+        {(income ? t.incomeStatus : t.status)[status]}
       </AppText>
     </View>
   );
 }
 
 /**
- * One due date of a recurring expense, with pay / skip / undo actions. A recurring
+ * One due date of a recurring expense or income, with pay (receive) / skip / undo actions. A recurring
  * transfer is made automatically on its due date: it can be skipped beforehand, and
  * only made by hand when it could not be made (missing or archived account).
  */
@@ -37,7 +37,8 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
   const { theme, t, lang, today, accounts, mutate, money, fx } = useApp();
   const router = useRouter();
   const transfer = o.recurring.kind === 'transfer';
-  const cat = findCategory(o.recurring.category);
+  const income = o.recurring.kind === 'income';
+  const cat = findCategory(o.recurring.category, income ? 'income' : 'expense');
   const icon: IconName = transfer ? 'swap-horizontal' : (cat.icon as IconName);
   const iconColor = o.status === 'overdue' ? theme.expense : transfer ? theme.transfer : cat.color;
   const accountName = (id: number | null) => accounts.find((a) => a.id === id)?.name ?? '—';
@@ -50,7 +51,7 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
     if (!o.record) return;
     const run = () => mutate((db) => resetOccurrence(db, o.record!));
     if (o.record.status === 'paid') {
-      alert(t.recurring.undo, transfer ? t.recurring.undoTransferConfirm : t.recurring.undoConfirm, [
+      alert(t.recurring.undo, transfer ? t.recurring.undoTransferConfirm : income ? t.recurring.undoIncomeConfirm : t.recurring.undoConfirm, [
         { text: t.common.cancel, style: 'cancel' },
         { text: t.common.confirm, style: 'destructive', onPress: run },
       ]);
@@ -79,7 +80,7 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
             {o.recurring.name}
           </AppText>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <StatusBadge status={o.status} />
+            <StatusBadge status={o.status} income={income} />
             <AppText variant="caption" muted numberOfLines={1}>
               {formatDate(o.dueDate, lang, false)}
               {unpaid ? ` · ${t.forecast.inDays(days)}` : ''}
@@ -94,7 +95,8 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
         </View>
       </Pressable>
       <View style={{ alignItems: 'flex-end', gap: 6 }}>
-        <AppText variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
+        <AppText variant="bodyStrong" color={income ? theme.income : undefined} style={{ fontVariant: ['tabular-nums'] }}>
+          {income ? '+' : ''}
           {money.format(recurringAmount(o.recurring, fx))}
         </AppText>
         {o.recurring.currency !== fx.main ? (
@@ -109,7 +111,7 @@ export function OccurrenceRow({ occurrence: o, actions = true }: { occurrence: O
                 <SmallButton label={t.recurring.skip} onPress={skip} />
                 {canPay ? (
                   <SmallButton
-                    label={t.recurring.pay}
+                    label={income ? t.recurring.receive : t.recurring.pay}
                     primary
                     onPress={() =>
                       router.push({

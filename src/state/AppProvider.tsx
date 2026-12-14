@@ -275,14 +275,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [snapshot, rates, today, fx, db, reload]);
 
   // Keep reminders in sync with recurrings, payments, language and the setting (debounced).
-  // Transfers are made by themselves: no reminder.
+  // Transfers are made by themselves: no reminder. Incomes get one, to mark them received.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!snapshot) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      const expenses = snapshot.recurrings.filter((r) => r.kind !== 'transfer');
-      rescheduleReminders(prefs.notifications, expenses, snapshot.records, today, t, money);
+      const reminded = snapshot.recurrings.filter((r) => r.kind !== 'transfer');
+      rescheduleReminders(prefs.notifications, reminded, snapshot.records, today, t, money);
     }, 800);
     return () => {
       if (timer.current) clearTimeout(timer.current);

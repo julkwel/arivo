@@ -160,7 +160,9 @@ export default function TransactionForm() {
       ? ''
       : recurring.kind === 'transfer'
         ? t.transaction.recurringTransferDeleteHint
-        : t.transaction.recurringDeleteHint;
+        : recurring.kind === 'income'
+          ? t.transaction.recurringIncomeDeleteHint
+          : t.transaction.recurringDeleteHint;
     alert(t.common.delete, `${t.transaction.deleteConfirm}${hint ? `\n\n${hint}` : ''}`, [
       { text: t.common.cancel, style: 'cancel' },
       {
@@ -215,7 +217,11 @@ export default function TransactionForm() {
       {recurring ? (
         <Card style={{ marginTop: space.md }}>
           <AppText variant="caption" muted>
-            {recurring.kind === 'transfer' ? t.transaction.recurringTransfer : t.transaction.recurringPayment}
+            {recurring.kind === 'transfer'
+              ? t.transaction.recurringTransfer
+              : recurring.kind === 'income'
+                ? t.transaction.recurringIncome
+                : t.transaction.recurringPayment}
           </AppText>
           <AppText variant="bodyStrong">{recurring.name}</AppText>
         </Card>

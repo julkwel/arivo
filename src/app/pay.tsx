@@ -11,8 +11,8 @@ import { space } from '../ui/theme';
 import { alert } from '../ui/alert';
 
 /**
- * Pays one occurrence: creates the expense on the chosen account (or the transfer between
- * the two chosen accounts) and marks the due date as paid.
+ * Pays one occurrence: creates the expense on the chosen account (the income, for a fixed
+ * income received, or the transfer between the two chosen accounts) and marks the due date as paid.
  */
 export default function Pay() {
   const { t, lang, today, accounts, recurrings, records, fx, money, mutate } = useApp();
@@ -42,9 +42,11 @@ export default function Pay() {
         {null}
       </Screen>
     );
+  const income = recurring.kind === 'income';
+  const title = income ? t.recurring.receiveTitle(recurring.name) : t.recurring.payTitle(recurring.name);
   if (usable.length === 0) {
     return (
-      <Screen back title={t.recurring.payTitle(recurring.name)}>
+      <Screen back title={title}>
         <Empty
           icon="wallet-outline"
           text={t.transaction.needAccount}
@@ -85,7 +87,7 @@ export default function Pay() {
   };
 
   return (
-    <Screen back title={t.recurring.payTitle(recurring.name)}>
+    <Screen back title={title}>
       <Card style={{ marginBottom: space.lg }}>
         <AppText variant="caption" muted>
           {t.recurring.due}
@@ -93,7 +95,7 @@ export default function Pay() {
         <AppText variant="h2">{formatDate(params.dueDate, lang)}</AppText>
         <AppText variant="caption" muted>
           {money.format(recurring.amount, recurring.currency)}
-          {recurring.currency !== currency ? ` · ${t.recurring.paidIn(currency)}` : ''}
+          {recurring.currency !== currency ? ` · ${income ? t.recurring.receivedIn(currency) : t.recurring.paidIn(currency)}` : ''}
         </AppText>
       </Card>
       {alreadyDone ? <ErrorText>{t.recurring.alreadyPaid}</ErrorText> : null}
@@ -106,7 +108,7 @@ export default function Pay() {
           suffix={currencySymbol(currency)}
         />
       </Field>
-      <Field label={transfer ? t.transaction.from : t.transaction.account}>
+      <Field label={transfer ? t.transaction.from : income ? t.recurring.receivedOn : t.transaction.account}>
         <AccountPicker
           accounts={usable}
           value={accountId}
@@ -134,7 +136,13 @@ export default function Pay() {
         <DateField value={date} onChange={(d) => d && setDate(d)} />
       </Field>
       <ErrorText>{error}</ErrorText>
-      <Button label={t.recurring.pay} icon="checkmark" onPress={pay} loading={saving} disabled={alreadyDone} />
+      <Button
+        label={income ? t.recurring.markReceived : t.recurring.pay}
+        icon="checkmark"
+        onPress={pay}
+        loading={saving}
+        disabled={alreadyDone}
+      />
     </Screen>
   );
 }

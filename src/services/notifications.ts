@@ -50,8 +50,8 @@ function at(date: ISODate, hour: number): Date {
 }
 
 /**
- * Replaces all scheduled reminders with one per unpaid occurrence in the next 60
- * days, fired `remindDaysBefore` days ahead at 9:00 (or on the day itself).
+ * Replaces all scheduled reminders with one per unpaid occurrence (expense to pay, income
+ * to receive) in the next 60 days, fired `remindDaysBefore` days ahead at 9:00 (or on the day itself).
  */
 export async function rescheduleReminders(
   enabled: boolean,
@@ -78,14 +78,13 @@ export async function rescheduleReminders(
       if (fireAt.getTime() <= now) fireAt = at(o.dueDate, REMINDER_HOUR);
       if (fireAt.getTime() <= now) continue;
       const days = daysBetween(remindOn < today ? o.dueDate : remindOn, o.dueDate);
+      const income = o.recurring.kind === 'income';
+      const amount = money.format(o.recurring.amount, o.recurring.currency);
+      const when = days === 0 ? t.notifications.today : t.notifications.inDays(days);
       await Notifications.scheduleNotificationAsync({
-        content: {
-          title: t.notifications.dueTitle(o.recurring.name),
-          body: t.notifications.dueBody(
-            money.format(o.recurring.amount, o.recurring.currency),
-            days === 0 ? t.notifications.today : t.notifications.inDays(days),
-          ),
-        },
+        content: income
+          ? { title: t.notifications.incomeTitle(o.recurring.name), body: t.notifications.incomeBody(amount, when) }
+          : { title: t.notifications.dueTitle(o.recurring.name), body: t.notifications.dueBody(amount, when) },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
           date: fireAt,
