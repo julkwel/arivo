@@ -37,14 +37,21 @@ APK pour téléphones ARM seulement (`plugins/withReleaseAbis.js` et `-PreactNat
 
 ## Landing (https://arivo.evolueoo.com)
 
-Page statique dans `landing/` (HTML/CSS, sans build). Sur le VPS, `/var/www/arivo` est un clone de ce dépôt (deploy key en lecture seule) et Apache sert `landing/`. L'APK n'est pas dans git : il est dans `/var/www/arivo-files/arivo.apk`, servi sous `/arivo.apk`.
+Page statique dans `landing/` (HTML/CSS, sans build). Sur le VPS, `/var/www/arivo` est un clone de ce dépôt (deploy key en lecture seule) et Apache sert `landing/`. Le bouton mène à la fiche Google Play (https://play.google.com/store/apps/details?id=app.arivo.com) ; `/arivo.apk` y redirige aussi (301 dans le vhost). L'ancien APK (1.1.2, `com.arivo.app`) reste dans `/var/www/arivo-files/arivo.apk` mais n'est plus servi.
 
 ```bash
 ./deploy.sh                        # git pull de main sur le VPS (pousser avant)
-./deploy.sh --apk dist/arivo.apk   # met aussi l'APK à jour
 ```
 
-Compteur de téléchargements (affiché à côté du bouton) : Apache envoie chaque requête `/arivo.apk` à `server/download-counter.py` (CustomLog en pipe dans le vhost). Seuls comptent les téléchargements complets : les octets livrés doivent couvrir tout le fichier. Chrome sur Android télécharge en parallèle (une 200 et deux ou trois plages 206, chacune annulée quand elle atteint la suivante) : les requêtes d'un même client (IP + navigateur, hachés, en mémoire seulement) sont fusionnées. Une requête compte en entier si la connexion n'est pas coupée (`%X`) et que les octets envoyés (`%O`) ≥ taille, sinon pour une borne basse tirée de `%O`. Pas les HEAD, coupures ni robots (aperçus de liens, crawlers). Format du CustomLog : `%a %m %>s %B %O %X %{Content-Length}o "%{Content-Range}o" "%{User-Agent}i"`. Le total est dans `/var/www/arivo-files/downloads.json` (hors du clone, sans IP), servi sous `/downloads.json`. Après une modification du script : `systemctl reload apache2` sur le VPS. Tests : `python3 -m unittest discover server`.
+## Google Play
+
+```bash
+sh scripts/build-aab.sh   # prebuild + ./gradlew bundleRelease → dist/arivo.aab (signé, ARM seulement)
+```
+
+Incrémenter `android.versionCode` dans `app.json` à chaque envoi. Les autorisations inutiles ajoutées par des bibliothèques sont retirées par `android.blockedPermissions` (Google Play refuse READ_MEDIA_IMAGES : le scan passe par le sélecteur de photos système).
+
+Ancien compteur de téléchargements de l'APK (plus affiché depuis la publication sur Google Play) : Apache envoie chaque requête `/arivo.apk` à `server/download-counter.py` (CustomLog en pipe dans le vhost). Seuls comptent les téléchargements complets : les octets livrés doivent couvrir tout le fichier. Chrome sur Android télécharge en parallèle (une 200 et deux ou trois plages 206, chacune annulée quand elle atteint la suivante) : les requêtes d'un même client (IP + navigateur, hachés, en mémoire seulement) sont fusionnées. Une requête compte en entier si la connexion n'est pas coupée (`%X`) et que les octets envoyés (`%O`) ≥ taille, sinon pour une borne basse tirée de `%O`. Pas les HEAD, coupures ni robots (aperçus de liens, crawlers). Format du CustomLog : `%a %m %>s %B %O %X %{Content-Length}o "%{Content-Range}o" "%{User-Agent}i"`. Le total est dans `/var/www/arivo-files/downloads.json` (hors du clone, sans IP), servi sous `/downloads.json`. Après une modification du script : `systemctl reload apache2` sur le VPS. Tests : `python3 -m unittest discover server`.
 
 ## Version web iPhone (https://arivo.evolueoo.com/app/)
 

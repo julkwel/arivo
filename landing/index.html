@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Arivo · Personal finance &amp; budget</title>
-  <meta name="description" content="Arivo : budget perso hors ligne en Ariary. Gérez vos budgets, anticipez vos dépenses, suivez vos comptes. Téléchargez l'APK Android." />
+  <meta name="description" content="Arivo : budget perso hors ligne en Ariary. Gérez vos budgets, anticipez vos dépenses, suivez vos comptes. Disponible sur Google Play." />
   <meta name="theme-color" content="#01022A" />
   <meta property="og:title" content="Arivo · Personal finance &amp; budget" />
-  <meta property="og:description" content="Budget perso hors ligne en Ariary. Téléchargez l'app Android." />
+  <meta property="og:description" content="Budget perso hors ligne en Ariary. Disponible sur Google Play." />
   <meta property="og:url" content="https://arivo.evolueoo.com/" />
   <meta property="og:image" content="https://arivo.evolueoo.com/img/app-home.jpg" />
   <link rel="icon" type="image/png" href="img/favicon.png" />
@@ -58,18 +58,14 @@
       </ul>
 
       <div class="cta-row">
-        <a class="cta" href="/arivo.apk" download="arivo.apk">
-          <svg class="cta-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M4 19h16" /></svg>
+        <a class="cta" href="https://play.google.com/store/apps/details?id=app.arivo.com" target="_blank" rel="noopener">
+          <svg class="cta-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.8v16.4a1 1 0 0 0 1.5.86l13.6-8.2a1 1 0 0 0 0-1.72L7.5 2.94A1 1 0 0 0 6 3.8Z" /></svg>
           <span class="cta-sep" aria-hidden="true"></span>
-          <span class="cta-text">Télécharger l'APK</span>
+          <span class="cta-text">Disponible sur Google Play</span>
         </a>
-        <p class="downloads" id="downloads" hidden>
-          <span class="downloads-count" id="downloads-count"></span>
-          <span class="downloads-label" id="downloads-label">téléchargements</span>
-        </p>
         <span class="spark" aria-hidden="true"><i></i><i></i><i></i></span>
       </div>
-      <p class="cta-note">Android · gratuit · ≈ 66 Mo · vos données restent sur votre téléphone</p>
+      <p class="cta-note">Android · gratuit · vos données restent sur votre téléphone</p>
       <p class="cta-note ios-note">iPhone : ouvrez <a href="/app/">arivo.evolueoo.com/app</a> dans Safari, puis Partager › Sur l'écran d'accueil (version web).</p>
     </section>
 
@@ -84,20 +80,5 @@
   </main>
 
   <footer class="foot">Arivo · budget hors ligne · données stockées uniquement sur votre téléphone. · <a href="/confidentialite/">Confidentialité</a> · <a href="/suppression-compte/">Suppression des données</a></footer>
-
-  <script>
-    // Complete APK downloads, counted on the server (server/download-counter.py).
-    // Stays hidden when the count is missing or zero.
-    fetch('/downloads.json', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        const n = data && Number(data.count);
-        if (!Number.isInteger(n) || n < 1) return;
-        document.getElementById('downloads-count').textContent = new Intl.NumberFormat('fr-FR').format(n);
-        document.getElementById('downloads-label').textContent = n > 1 ? 'téléchargements' : 'téléchargement';
-        document.getElementById('downloads').hidden = false;
-      })
-      .catch(() => {});
-  </script>
 </body>
 </html>
