@@ -17,6 +17,8 @@ export interface Settings {
   excludeSavings: boolean;
   notifications: boolean;
   lowBudgetThreshold: number;
+  /** Money set aside for savings goals is taken out of the daily budget. */
+  reserveGoals: boolean;
   /** v1 PIN (SHA-256 of salt + PIN), moved to SecureStore at the first unlock; empty otherwise. */
   pinHash: string;
   pinSalt: string;
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   excludeSavings: false,
   notifications: false,
   lowBudgetThreshold: 10000,
+  reserveGoals: true,
   pinHash: '',
   pinSalt: '',
   biometrics: false,
@@ -54,6 +57,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     excludeSavings: bool('excludeSavings'),
     notifications: bool('notifications'),
     lowBudgetThreshold: Number.isSafeInteger(threshold) && threshold >= 0 ? threshold : DEFAULT_SETTINGS.lowBudgetThreshold,
+    reserveGoals: bool('reserveGoals'),
     pinHash: raw.pinHash ?? '',
     pinSalt: raw.pinSalt ?? '',
     biometrics: bool('biometrics'),

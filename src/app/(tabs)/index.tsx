@@ -34,9 +34,22 @@ export default function Dashboard() {
         lowBudgetThreshold: prefs.lowBudgetThreshold,
         dueSoonDays: 3,
         fx,
+        ...(prefs.reserveGoals ? { goals: app.goals, goalContributions: app.goalContributions } : {}),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, transactions, app.recurrings, app.records, today, prefs.excludeSavings, prefs.lowBudgetThreshold, fx],
+    [
+      accounts,
+      transactions,
+      app.recurrings,
+      app.records,
+      app.goals,
+      app.goalContributions,
+      today,
+      prefs.excludeSavings,
+      prefs.lowBudgetThreshold,
+      prefs.reserveGoals,
+      fx,
+    ],
   );
   // Fixed expenses (−) and incomes (+) still due this month, by date.
   const upcoming = [...forecast.pending, ...forecast.expectedIncome].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -75,6 +88,11 @@ export default function Dashboard() {
           {prefs.excludeSavings && hasSavings ? ` · ${t.dashboard.savingsExcluded}` : ''}
         </AppText>
         <BigAmount value={forecast.balance} color={forecast.balance < 0 ? theme.expense : undefined} />
+        {forecast.reserved > 0 ? (
+          <AppText variant="caption" muted onPress={() => router.push('/goals')}>
+            {t.dashboard.reserved(money.format(forecast.reserved))} ›
+          </AppText>
+        ) : null}
         {multiCurrency ? (
           <AppText variant="caption" muted onPress={() => router.push('/rates')}>
             {t.rates.convertedNote(prefs.currency, formatDate(fx.table.date, lang))} ›

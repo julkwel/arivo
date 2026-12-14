@@ -1,6 +1,7 @@
 import { accountBalances, countedAccounts, totalBalance, type BalanceScope } from './balances';
 import { addDays, daysBetween, endOfMonth } from './dates';
 import type { Fx } from './fx';
+import { goalState, type Goal, type GoalContribution } from './goals';
 import { recurringAmount, unpaidUntil } from './recurring';
 import type { Account, ISODate, Occurrence, OccurrenceRecord, Recurring, Transaction } from './types';
 
@@ -24,6 +25,9 @@ export interface ForecastInput {
   /** Payments due within this many days raise an alert. */
   dueSoonDays: number;
   fx: Fx;
+  /** Savings goals whose money set aside is not spendable; leave out to ignore them. */
+  goals?: Goal[];
+  goalContributions?: GoalContribution[];
 }
 
 /** Every amount is in the main currency (`fx.main`), except account balances in alerts. */
@@ -39,7 +43,9 @@ export interface Forecast {
   projectedEndOfMonth: number;
   /** Days left in the month, today included. */
   daysLeft: number;
-  /** What can be spent per day until the end of the month, never negative. */
+  /** Money set aside for active goals and still counted in the balance. */
+  reserved: number;
+  /** What can be spent per day until the end of the month, money set aside excluded, never negative. */
   dailyBudget: number;
   nextPayment: Occurrence | null;
   /** Days until the next unpaid payment (0 = today, negative = overdue). */
@@ -64,6 +70,23 @@ export function pendingEffect(r: Recurring, counted: Set<number>, fx: Fx): numbe
   return r.accountId == null || counted.has(r.accountId) ? effect : 0;
 }
 
+/**
+ * Money set aside for the active goals, in the main currency. A goal kept on an account
+ * left out of the total (an excluded savings account) is already out of the balance: it is
+ * not taken out a second time.
+ */
+export function reservedInBalance(
+  goals: Goal[],
+  contributions: GoalContribution[],
+  counted: Set<number>,
+  today: ISODate,
+  fx: Fx,
+): number {
+  return goals
+    .filter((g) => !g.archived && (g.accountId == null || counted.has(g.accountId)))
+    .reduce((s, g) => s + fx.convert(goalState(g, contributions, today).saved, g.currency), 0);
+}
+
 export function computeForecast(input: ForecastInput): Forecast {
   const { accounts, transactions, recurrings, records, today, scope, fx } = input;
   const balances = accountBalances(accounts, transactions);
@@ -78,7 +101,8 @@ export function computeForecast(input: ForecastInput): Forecast {
   const expectedIncomeTotal = expectedIncome.reduce((s, o) => s - pendingEffect(o.recurring, counted, fx), 0);
   const projectedEndOfMonth = balance - pendingTotal + expectedIncomeTotal;
   const daysLeft = daysBetween(today, monthEnd) + 1;
-  const dailyBudget = Math.max(0, Math.floor(projectedEndOfMonth / daysLeft));
+  const reserved = reservedInBalance(input.goals ?? [], input.goalContributions ?? [], counted, today, fx);
+  const dailyBudget = Math.max(0, Math.floor((projectedEndOfMonth - reserved) / daysLeft));
 
   // The next payment may fall after the end of the month. Transfers are made by
   // themselves and incomes are not payments: neither is a payment to remember.
@@ -120,6 +144,7 @@ export function computeForecast(input: ForecastInput): Forecast {
     expectedIncomeTotal,
     projectedEndOfMonth,
     daysLeft,
+    reserved,
     dailyBudget,
     nextPayment,
     daysToNextPayment,

@@ -36,7 +36,7 @@ const ALERT_ICON: Record<Alert['kind'], IconName> = {
 };
 
 export default function ForecastScreen() {
-  const { t, theme, today, prefs, accounts, transactions, recurrings, records, fx, money } = useApp();
+  const { t, theme, today, prefs, accounts, transactions, recurrings, records, goals, goalContributions, fx, money } = useApp();
   const f = useMemo(
     () =>
       computeForecast({
@@ -49,8 +49,21 @@ export default function ForecastScreen() {
         lowBudgetThreshold: prefs.lowBudgetThreshold,
         dueSoonDays: 3,
         fx,
+        ...(prefs.reserveGoals ? { goals, goalContributions } : {}),
       }),
-    [accounts, transactions, recurrings, records, today, prefs.excludeSavings, prefs.lowBudgetThreshold, fx],
+    [
+      accounts,
+      transactions,
+      recurrings,
+      records,
+      goals,
+      goalContributions,
+      today,
+      prefs.excludeSavings,
+      prefs.lowBudgetThreshold,
+      prefs.reserveGoals,
+      fx,
+    ],
   );
 
   return (
@@ -76,6 +89,12 @@ export default function ForecastScreen() {
           color={f.projectedEndOfMonth < 0 ? theme.expense : theme.text}
           strong
         />
+        {f.reserved > 0 ? (
+          <>
+            <Line label={t.forecast.reserved} value={-f.reserved} color={theme.warning} />
+            <Line label={t.forecast.spendable} value={f.projectedEndOfMonth - f.reserved} strong />
+          </>
+        ) : null}
       </Card>
 
       <Card

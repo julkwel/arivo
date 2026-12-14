@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeForecast } from '../forecast';
+import type { Goal, GoalContribution } from '../goals';
 import { dueDatesBetween, monthlyEquivalent, nextUnpaid, occurrencesBetween, overdueOccurrences, recurringAmount } from '../recurring';
 import { account, fx, paid, recurring, tx } from './fixtures';
 
@@ -253,6 +254,59 @@ describe('forecast', () => {
       const skipped = computeForecast({ ...base, recurrings: [late], records: [paid(late, '2026-12-08', 'skipped')] });
       expect(skipped.alerts).toEqual([]);
       expect(skipped.expectedIncomeTotal).toBe(0);
+    });
+  });
+
+  describe('savings goals', () => {
+    const goal = (p: Partial<Goal> = {}): Goal => ({
+      id: 900,
+      name: 'Moto',
+      targetAmount: 1950000,
+      currency: 'MGA',
+      startDate: '2026-12-01',
+      targetDate: '2027-06-30',
+      accountId: null,
+      note: '',
+      archived: false,
+      createdAt: '',
+      ...p,
+    });
+    const put = (goalId: number, amount: number): GoalContribution => ({ id: goalId + 1, goalId, amount, date: '2026-12-05', note: '', createdAt: '' });
+
+    it('takes the money set aside out of the daily budget, not out of the balance', () => {
+      const f = computeForecast({ ...base, recurrings: [], goals: [goal()], goalContributions: [put(900, 270000)] });
+      expect(f.balance).toBe(900000);
+      expect(f.projectedEndOfMonth).toBe(900000);
+      expect(f.reserved).toBe(270000);
+      expect(f.dailyBudget).toBe(Math.floor(630000 / 21));
+      // Without goals (setting off), nothing is set aside.
+      expect(computeForecast({ ...base, recurrings: [] }).dailyBudget).toBe(Math.floor(900000 / 21));
+    });
+
+    it('does not take out twice a goal kept on an excluded savings account, nor an archived goal', () => {
+      const onSavings = goal({ accountId: savings.id });
+      const bought = goal({ id: 950, archived: true });
+      const f = computeForecast({
+        ...base,
+        recurrings: [],
+        goals: [onSavings, bought],
+        goalContributions: [put(900, 270000), put(950, 500000)],
+      });
+      expect(f.reserved).toBe(0);
+      const counted = computeForecast({
+        ...base,
+        scope: { excludeSavings: false },
+        recurrings: [],
+        goals: [onSavings],
+        goalContributions: [put(900, 270000)],
+      });
+      expect(counted.reserved).toBe(270000);
+    });
+
+    it('a low daily budget after setting money aside raises the alert', () => {
+      const f = computeForecast({ ...base, recurrings: [], goals: [goal()], goalContributions: [put(900, 800000)] });
+      expect(f.dailyBudget).toBe(Math.floor(100000 / 21));
+      expect(f.alerts.map((a) => a.kind)).toEqual(['lowDailyBudget']);
     });
   });
 });

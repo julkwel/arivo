@@ -152,6 +152,13 @@ export default function SettingsScreen() {
           value={prefs.excludeSavings}
           onChange={(v) => setSetting('excludeSavings', v)}
         />
+        <Divider />
+        <SwitchRow
+          label={t.settings.reserveGoals}
+          hint={t.settings.reserveGoalsHint}
+          value={prefs.reserveGoals}
+          onChange={(v) => setSetting('reserveGoals', v)}
+        />
         {/* No local notifications on the web (iPhone PWA). */}
         {Platform.OS !== 'web' ? (
           <>
