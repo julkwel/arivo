@@ -453,7 +453,9 @@ export const fr = {
     pinHintWeb:
       "Demandé à l'ouverture et après 30 s en arrière-plan. Version web : les données restent dans ce navigateur, sauvegardez-les régulièrement (JSON).",
     data: 'Données',
-    exportJson: 'Sauvegarder (JSON)',
+    downloadJson: 'Télécharger mes données (JSON)',
+    downloadDone: (name: string) => `Sauvegarde enregistrée : ${name}`,
+    shareJson: 'Partager la sauvegarde (JSON)',
     exportCsv: 'Exporter les opérations (CSV)',
     restore: 'Restaurer une sauvegarde',
     restoreConfirm: 'Toutes les données actuelles seront remplacées par la sauvegarde. Continuer ?',

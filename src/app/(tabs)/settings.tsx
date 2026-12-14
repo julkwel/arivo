@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { amountToInput, currencySymbol, minorFactor, parseAmount } from '../../domain/money';
 import { eraseAllData } from '../../db/repository';
 import { formatDate } from '../../i18n';
-import { SharingUnavailableError, pickBackup, restoreBackup, shareBackup, shareCSV } from '../../services/backup';
+import { SharingUnavailableError, pickBackup, restoreBackup, saveBackup, shareBackup, shareCSV } from '../../services/backup';
 import { requestNotificationPermission } from '../../services/notifications';
 import { authenticateBiometric, biometricsAvailable } from '../../services/security';
 import { useApp } from '../../state/AppProvider';
@@ -33,6 +33,16 @@ export default function SettingsScreen() {
   const fail = (e: unknown) => {
     if (!(e instanceof SharingUnavailableError)) console.warn('[arivo] settings action failed', e);
     alert(t.common.error, e instanceof SharingUnavailableError ? t.settings.shareUnavailable : t.common.unexpected);
+  };
+
+  // Android: the user picks a folder (e.g. Download) and gets a confirmation; web: the browser's own download.
+  const downloadBackup = async () => {
+    try {
+      const name = await saveBackup(db, t.exports.backupFile);
+      if (name && Platform.OS !== 'web') alert(t.settings.downloadJson, t.settings.downloadDone(name));
+    } catch (e) {
+      fail(e);
+    }
   };
 
   const exportCSV = () =>
@@ -229,12 +239,18 @@ export default function SettingsScreen() {
 
       <SectionTitle>{t.settings.data}</SectionTitle>
       <Card style={{ paddingVertical: space.xs }}>
-        <ListRow
-          icon="cloud-upload-outline"
-          label={t.settings.exportJson}
-          onPress={() => shareBackup(db, t.exports.backupFile).catch(fail)}
-        />
+        <ListRow icon="download-outline" label={t.settings.downloadJson} onPress={downloadBackup} />
         <Divider />
+        {Platform.OS === 'web' ? null : (
+          <>
+            <ListRow
+              icon="share-social-outline"
+              label={t.settings.shareJson}
+              onPress={() => shareBackup(db, t.exports.backupFile).catch(fail)}
+            />
+            <Divider />
+          </>
+        )}
         <ListRow icon="document-text-outline" label={t.settings.exportCsv} onPress={exportCSV} />
         <Divider />
         <ListRow icon="cloud-download-outline" label={t.settings.restore} onPress={restore} />
