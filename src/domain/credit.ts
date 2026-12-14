@@ -382,6 +382,8 @@ export interface EarlyInput {
   newPayment: number;
   /** After a lump: keep the payment and end sooner, or keep the end and pay less. */
   mode: EarlyMode;
+  /** Penalty in percent of the lump (the capital repaid ahead); null or 0 = none counted. */
+  penaltyRate?: number | null;
 }
 
 export interface EarlyResult {
@@ -395,7 +397,15 @@ export interface EarlyResult {
   paymentsSaved: number;
   /** Monthly payment from now on. */
   payment: number;
+  /** Penalty the bank charges on the lump: rate × lump (rate × capital left when it clears it). */
+  penalty: number;
+  /** interestSaved − penalty: what the early repayment really brings. */
+  netSaved: number;
 }
+
+/** Penalty on capital repaid ahead, rounded to the minor unit. */
+export const prepaymentPenaltyOf = (amount: number, ratePercent: number | null | undefined) =>
+  ratePercent ? Math.round((amount * ratePercent) / 100) : 0;
 
 const interestOf = (rows: ScheduleRow[]) => rows.reduce((s, row) => s + row.interest, 0);
 
@@ -424,6 +434,8 @@ export function earlyRepayment(input: EarlyInput): EarlyResult | null {
   }
   const interestBefore = interestOf(before);
   const interestAfter = interestOf(after);
+  // A higher monthly payment is not charged: only the capital paid ahead at once is.
+  const penalty = prepaymentPenaltyOf(lump, input.penaltyRate);
   return {
     interestBefore,
     interestAfter,
@@ -431,6 +443,8 @@ export function earlyRepayment(input: EarlyInput): EarlyResult | null {
     payments: after.length,
     paymentsSaved: before.length - after.length,
     payment: newPayment,
+    penalty,
+    netSaved: interestBefore - interestAfter - penalty,
   };
 }
 

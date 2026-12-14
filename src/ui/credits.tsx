@@ -109,6 +109,7 @@ export function ScheduleTable({ rows, firstDue, paid = 0 }: { rows: ScheduleRow[
 /** What a one-off payment now, or a higher monthly payment, would save on the rest of the credit. */
 export function EarlyRepaymentCard({ state }: { state: CreditState }) {
   const { t, theme, lang, money } = useApp();
+  const percent = usePercent();
   const { credit } = state;
   const [lump, setLump] = useState('');
   const [newPayment, setNewPayment] = useState('');
@@ -125,6 +126,7 @@ export function EarlyRepaymentCard({ state }: { state: CreditState }) {
           lump: lumpValue,
           newPayment: paymentValue,
           mode,
+          penaltyRate: credit.prepaymentPenalty,
         })
       : null;
   const symbol = currencySymbol(credit.currency);
@@ -161,7 +163,25 @@ export function EarlyRepaymentCard({ state }: { state: CreditState }) {
       ) : null}
       {res ? (
         <View style={{ gap: space.md }}>
-          <AmountLine label={t.credits.earlySaved} value={res.interestSaved} color={theme.income} strong />
+          <AmountLine label={t.credits.earlySaved} value={res.interestSaved} color={theme.income} strong={!res.penalty} />
+          {res.penalty > 0 ? (
+            <>
+              <AmountLine label={t.credits.earlyPenalty(percent(credit.prepaymentPenalty ?? 0))} value={-res.penalty} color={theme.expense} />
+              <Divider />
+              <AmountLine label={t.credits.earlyNet} value={res.netSaved} color={res.netSaved > 0 ? theme.income : theme.expense} strong />
+              <AppText variant="caption" color={res.netSaved > 0 ? theme.income : theme.expense}>
+                {res.netSaved > 0
+                  ? t.credits.earlyWorth(money.format(res.netSaved, credit.currency))
+                  : res.netSaved < 0
+                    ? t.credits.earlyNotWorth(money.format(-res.netSaved, credit.currency))
+                    : t.credits.earlyEven}
+              </AppText>
+            </>
+          ) : credit.prepaymentPenalty == null && lumpValue > 0 ? (
+            <AppText variant="caption" muted>
+              {t.credits.earlyNoPenalty}
+            </AppText>
+          ) : null}
           {res.payments === 0 ? (
             <AppText variant="caption">{t.credits.earlyCleared}</AppText>
           ) : (

@@ -9,6 +9,7 @@ import {
   deferralMonths,
   dueDate,
   earlyRepayment,
+  prepaymentPenaltyOf,
   monthsBetween,
   paymentCount,
   paymentsMadeBy,
@@ -229,6 +230,47 @@ describe('early repayment', () => {
     expect(earlyRepayment({ ...base, lump: 1_000_000 })).toMatchObject({ payments: 0, interestAfter: 0, payment: 0 });
     expect(earlyRepayment({ ...base, lump: 1_000_001 })).toBeNull();
     expect(earlyRepayment(base)).toMatchObject({ interestSaved: 0, paymentsSaved: 0 });
+  });
+
+  it('charges the penalty on the lump and gives the net saving', () => {
+    expect(prepaymentPenaltyOf(300_000, 5)).toBe(15_000);
+    expect(prepaymentPenaltyOf(300_000, null)).toBe(0);
+    expect(prepaymentPenaltyOf(333_333, 1.5)).toBe(5_000);
+    const res = earlyRepayment({ ...base, lump: 300_000, penaltyRate: 5 })!;
+    expect(res.penalty).toBe(15_000);
+    expect(res.netSaved).toBe(res.interestSaved - 15_000);
+    expect(earlyRepayment({ ...base, lump: 300_000 })!).toMatchObject({ penalty: 0, netSaved: res.interestSaved });
+    // Clearing everything: the penalty is on the whole capital left.
+    expect(earlyRepayment({ ...base, lump: 1_000_000, penaltyRate: 5 })).toMatchObject({ penalty: 50_000 });
+    // A higher payment alone is not charged.
+    expect(earlyRepayment({ ...base, newPayment: 120_000, penaltyRate: 5 })).toMatchObject({ penalty: 0 });
+  });
+
+  it('can cost more than it saves near the end', () => {
+    // 2 payments left: little interest to save, 5 % of the lump is more.
+    const res = earlyRepayment({ ...base, balance: 200_000, payment: 100_500, remainingPayments: 2, lump: 100_000, penaltyRate: 5 })!;
+    expect(res.interestSaved).toBeLessThan(res.penalty);
+    expect(res.netSaved).toBeLessThan(0);
+  });
+
+  it('on the MCB credit, 10 M ahead with 5 % stays worth it in both modes', () => {
+    const s = creditState(mcb(), TODAY);
+    const run = (mode: 'shorter' | 'lower') =>
+      earlyRepayment({
+        balance: s.remaining,
+        r: s.rate!.monthly,
+        payment: 1_350_000,
+        remainingPayments: s.n - s.paid,
+        lump: 10_000_000,
+        newPayment: 0,
+        mode,
+        penaltyRate: 5,
+      })!;
+    expect(run('shorter').penalty).toBe(500_000);
+    expect(run('shorter').netSaved).toBe(run('shorter').interestSaved - 500_000);
+    expect(run('shorter').netSaved).toBeGreaterThan(0);
+    expect(run('lower').netSaved).toBeGreaterThan(0);
+    expect(run('lower').netSaved).toBeLessThan(run('shorter').netSaved);
   });
 });
 
