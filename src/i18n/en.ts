@@ -225,6 +225,7 @@ export const en: Dictionary = {
       invalidRate: 'Enter a valid rate (e.g. 4790.73).',
     },
     needAccount: 'Create an account first.',
+    needTwoAccounts: 'A transfer goes from one account to another: you need at least two accounts.',
     feeHint: 'Fees are taken from the source account and counted as an expense.',
     received: 'Amount received',
     receivedHint: (rate: string) => `At the current rate: ${rate}`,

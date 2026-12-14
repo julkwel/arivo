@@ -7,7 +7,7 @@ import { convertAtRate, defaultRate, parseRate, rateDecimals, rateToInput } from
 import { rateBetween } from '../domain/fx';
 import { DEFAULT_CURRENCY, amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
 import type { TransactionType } from '../domain/types';
-import { normalizeTransaction, validateTransaction, type DraftError, type TransactionDraft } from '../domain/validation';
+import { normalizeTransaction, parseTransactionType, validateTransaction, type DraftError, type TransactionDraft } from '../domain/validation';
 import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { AppText, Button, Card, Empty, ErrorText, Field, Input, Screen, Segmented } from '../ui/components';
@@ -28,7 +28,7 @@ export default function TransactionForm() {
   const firstAccount = usable[0]?.id ?? 0;
   const currencyOf = (id: number | null | undefined): Currency => accounts.find((a) => a.id === id)?.currency ?? DEFAULT_CURRENCY;
 
-  const [type, setType] = useState<TransactionType>(existing?.type ?? params.type ?? 'expense');
+  const [type, setType] = useState<TransactionType>(existing?.type ?? parseTransactionType(params.type));
   const [amount, setAmount] = useState(
     existing?.originalCurrency && existing.originalAmount
       ? amountToInput(existing.originalAmount, existing.originalCurrency, lang)
@@ -189,22 +189,41 @@ export default function TransactionForm() {
     );
   }
 
+  const typePicker = (
+    <Segmented
+      value={type}
+      onChange={changeType}
+      colors={{
+        income: theme.income,
+        expense: theme.expense,
+        transfer: theme.transfer,
+      }}
+      options={[
+        { value: 'expense', label: t.types.expense },
+        { value: 'income', label: t.types.income },
+        { value: 'transfer', label: t.types.transfer },
+      ]}
+    />
+  );
+
+  // A transfer needs a second account: say so instead of a form that cannot be saved.
+  if (type === 'transfer' && !existing && usable.length < 2) {
+    return (
+      <Screen title={t.transaction.new} back>
+        {typePicker}
+        <Empty
+          icon="swap-horizontal-outline"
+          text={t.transaction.needTwoAccounts}
+          action={t.dashboard.createAccount}
+          onAction={() => router.push('/account')}
+        />
+      </Screen>
+    );
+  }
+
   return (
     <Screen title={existing ? t.transaction.edit : t.transaction.new} back>
-      <Segmented
-        value={type}
-        onChange={changeType}
-        colors={{
-          income: theme.income,
-          expense: theme.expense,
-          transfer: theme.transfer,
-        }}
-        options={[
-          { value: 'expense', label: t.types.expense },
-          { value: 'income', label: t.types.income },
-          { value: 'transfer', label: t.types.transfer },
-        ]}
-      />
+      {typePicker}
       {!existing && type === 'expense' ? (
         <Button
           label={t.scan.button}

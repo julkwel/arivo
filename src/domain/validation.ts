@@ -1,6 +1,6 @@
 import { isValidISODate } from './dates';
 import { isCurrency } from './money';
-import type { Transaction } from './types';
+import type { Transaction, TransactionType } from './types';
 
 export type TransactionDraft = Omit<Transaction, 'id' | 'createdAt'>;
 
@@ -13,6 +13,14 @@ export type DraftError =
   | 'invalidReceived'
   | 'invalidDate'
   | 'invalidRate';
+
+const TRANSACTION_TYPES: readonly TransactionType[] = ['expense', 'income', 'transfer'];
+
+/** Type asked for in a route param (?type=income); anything else, typed by hand on the web, is an expense. */
+export function parseTransactionType(param: string | string[] | undefined): TransactionType {
+  const value = Array.isArray(param) ? param[0] : param;
+  return TRANSACTION_TYPES.includes(value as TransactionType) ? (value as TransactionType) : 'expense';
+}
 
 /** Returns the first problem with a transaction draft, or null when it can be saved. */
 export function validateTransaction(d: TransactionDraft): DraftError | null {

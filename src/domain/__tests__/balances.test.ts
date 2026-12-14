@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accountBalances, accountDistribution, periodTotals, totalBalance } from '../balances';
-import { normalizeTransaction, validateTransaction } from '../validation';
+import { normalizeTransaction, parseTransactionType, validateTransaction } from '../validation';
 import { account, fx, tx } from './fixtures';
 
 describe('balances', () => {
@@ -175,5 +175,18 @@ describe('transaction validation', () => {
       toAccountId: null,
       category: 'food',
     });
+  });
+});
+
+describe('type asked for in the route', () => {
+  it('keeps the three known types and falls back to an expense', () => {
+    expect(parseTransactionType('income')).toBe('income');
+    expect(parseTransactionType('transfer')).toBe('transfer');
+    expect(parseTransactionType('expense')).toBe('expense');
+    expect(parseTransactionType(['income', 'transfer'])).toBe('income');
+    expect(parseTransactionType(undefined)).toBe('expense');
+    expect(parseTransactionType('')).toBe('expense');
+    expect(parseTransactionType('foo')).toBe('expense');
+    expect(parseTransactionType('INCOME')).toBe('expense');
   });
 });

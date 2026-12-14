@@ -226,6 +226,7 @@ export const fr = {
       invalidRate: 'Saisissez un taux valide (ex. 4790,73).',
     },
     needAccount: "Créez d'abord un compte.",
+    needTwoAccounts: 'Un virement va d’un compte à un autre : il faut au moins deux comptes.',
     feeHint: 'Les frais sont débités du compte source et comptés comme dépense.',
     received: 'Montant reçu',
     receivedHint: (rate: string) => `Au cours actuel : ${rate}`,
