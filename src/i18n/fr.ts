@@ -710,6 +710,12 @@ export const fr = {
     earlyCleared: 'Le crédit serait soldé.',
     earlyTooMuch: 'Le versement dépasse le restant dû.',
     earlyHint: "Au taux réel du crédit. Les indemnités de remboursement anticipé éventuelles de la banque ne sont pas comptées.",
+    recurringSection: 'Mensualité dans les récurrents',
+    addRecurring: 'Ajouter la mensualité aux récurrents',
+    recurringName: (bank: string) => `Crédit ${bank}`,
+    recurringHint:
+      'La mensualité apparaît alors dans Récurrents et les prévisions, de la prochaine échéance à la dernière. Choisissez le compte qui la paie en la modifiant.',
+    recurringOpen: (name: string) => `Récurrent : ${name}`,
     errors: {
       bankRequired: 'Indiquez la banque.',
       principalRequired: 'Saisissez un capital supérieur à 0.',

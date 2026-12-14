@@ -2,7 +2,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import type { CreditDraft } from '../../domain/credit';
 import { validateBackup } from '../../domain/exchange';
-import { deleteCredit, exportBackup, insertCredit, loadSnapshot, restoreBackup, updateCredit } from '../repository';
+import { creditRecurring } from '../../domain/credit';
+import {
+  createCreditRecurring,
+  deleteCredit,
+  deleteRecurring,
+  exportBackup,
+  insertCredit,
+  loadSnapshot,
+  restoreBackup,
+  updateCredit,
+} from '../repository';
 import { MIGRATIONS, migrate } from '../schema';
 import { adapter, memoryDb } from './sqlite';
 
@@ -40,6 +50,25 @@ describe('bank credits in the database', () => {
     });
     await deleteCredit(db, id);
     expect((await loadSnapshot(db)).credits).toEqual([]);
+  });
+
+  it('links the recurring payment made from a credit, unlinks it when the recurring goes', async () => {
+    const { db } = await memoryDb();
+    const id = await insertCredit(db, MCB);
+    const credit = (await loadSnapshot(db)).credits[0];
+    const recurring = await createCreditRecurring(db, id, creditRecurring(credit, '2026-12-14', null, 'Crédit MCB')!);
+    let s = await loadSnapshot(db);
+    expect(s.credits[0].recurringId).toBe(recurring);
+    expect(s.recurrings).toEqual([expect.objectContaining({ id: recurring, name: 'Crédit MCB', amount: 1_350_000, startDate: '2027-01-02' })]);
+    // Editing the credit keeps the link; a backup keeps it too.
+    await updateCredit(db, id, { ...MCB, note: 'Maison' });
+    const backup = validateBackup(JSON.parse(JSON.stringify(await exportBackup(db))));
+    const other = await memoryDb();
+    await restoreBackup(other.db, backup);
+    expect((await loadSnapshot(other.db)).credits[0].recurringId).toBe(recurring);
+    await deleteRecurring(db, recurring);
+    s = await loadSnapshot(db);
+    expect(s.credits[0]).toMatchObject({ recurringId: null, note: 'Maison' });
   });
 
   it('round-trips credits through a backup and restores older files without credits', async () => {

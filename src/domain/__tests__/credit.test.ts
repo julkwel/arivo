@@ -4,6 +4,7 @@ import {
   annuity,
   annuityBalance,
   bankGap,
+  creditRecurring,
   creditState,
   deferralMonths,
   dueDate,
@@ -226,6 +227,22 @@ describe('early repayment', () => {
     expect(earlyRepayment({ ...base, lump: 1_000_000 })).toMatchObject({ payments: 0, interestAfter: 0, payment: 0 });
     expect(earlyRepayment({ ...base, lump: 1_000_001 })).toBeNull();
     expect(earlyRepayment(base)).toMatchObject({ interestSaved: 0, paymentsSaved: 0 });
+  });
+});
+
+describe('link with the recurring payments', () => {
+  it('starts at the next due date and ends with the last payment', () => {
+    expect(creditRecurring(mcb(), TODAY, 3, 'Crédit MCB')).toMatchObject({
+      kind: 'expense',
+      name: 'Crédit MCB',
+      amount: 1_350_000,
+      frequency: 'monthly',
+      startDate: '2027-01-02',
+      endDate: '2029-09-02',
+      accountId: 3,
+    });
+    expect(creditRecurring(mcb(), '2025-01-01', null, 'x')?.startDate).toBe('2025-06-02');
+    expect(creditRecurring(mcb(), '2029-09-02', null, 'x')).toBeNull();
   });
 });
 

@@ -707,6 +707,12 @@ export const en: Dictionary = {
     earlyCleared: 'The credit would be paid off.',
     earlyTooMuch: 'The payment is above what is left.',
     earlyHint: "At the credit's real rate. The bank's possible early repayment penalties are not counted.",
+    recurringSection: 'Payment in the recurring ones',
+    addRecurring: 'Add the payment to the recurring ones',
+    recurringName: (bank: string) => `${bank} credit`,
+    recurringHint:
+      'The payment then shows in Recurring and the forecast, from the next due date to the last one. Edit it to choose the account that pays it.',
+    recurringOpen: (name: string) => `Recurring: ${name}`,
     errors: {
       bankRequired: 'Enter the bank.',
       principalRequired: 'Enter an amount above 0.',

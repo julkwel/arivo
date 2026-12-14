@@ -734,6 +734,16 @@ export async function updateCredit(db: SQLiteDatabase, id: number, c: CreditDraf
   );
 }
 
+/** Creates the credit's recurring payment and links it, atomically. Returns the recurring's id. */
+export async function createCreditRecurring(db: SQLiteDatabase, creditId: number, r: RecurringDraft): Promise<number> {
+  let id = 0;
+  await db.withTransactionAsync(async () => {
+    id = await insertRecurring(db, r);
+    await db.runAsync('UPDATE credits SET recurring_id = ? WHERE id = ?', id, creditId);
+  });
+  return id;
+}
+
 /** Its recurring payment, if any, stays: it may already have payments. */
 export async function deleteCredit(db: SQLiteDatabase, id: number): Promise<void> {
   await db.runAsync('DELETE FROM credits WHERE id = ?', id);

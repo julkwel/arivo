@@ -1,6 +1,6 @@
 import { addMonths, daysBetween, isValidISODate, parts } from './dates';
 import type { Currency } from './money';
-import type { ISODate } from './types';
+import type { ISODate, Recurring } from './types';
 
 /**
  * Money the user borrowed from a bank and repays with a fixed monthly payment ("crédit").
@@ -426,6 +426,40 @@ export function earlyRepayment(input: EarlyInput): EarlyResult | null {
     payments: after.length,
     paymentsSaved: before.length - after.length,
     payment: newPayment,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Link with the recurring payments
+
+/**
+ * Recurring expense for the payments still to come: the monthly payment from the next due
+ * date to the last one, so it shows in the schedule and the forecast. Null when nothing is due.
+ */
+export function creditRecurring(
+  credit: Credit,
+  today: ISODate,
+  accountId: number | null,
+  name: string,
+): Omit<Recurring, 'id' | 'createdAt'> | null {
+  const n = paymentCount(credit.firstPaymentDate, credit.lastPaymentDate);
+  const paid = paymentsMadeBy(credit.firstPaymentDate, n, today);
+  if (paid >= n) return null;
+  return {
+    kind: 'expense',
+    name,
+    amount: credit.monthlyPayment,
+    currency: credit.currency,
+    rate: null,
+    rateCurrency: null,
+    frequency: 'monthly',
+    startDate: dueDate(credit.firstPaymentDate, paid),
+    endDate: credit.lastPaymentDate,
+    accountId,
+    toAccountId: null,
+    category: 'bills',
+    active: true,
+    remindDaysBefore: 2,
   };
 }
 
