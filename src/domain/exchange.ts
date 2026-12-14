@@ -1,4 +1,5 @@
 import { isValidISODate } from './dates';
+import type { Goal, GoalContribution } from './goals';
 import type { Loan, LoanRepayment } from './loans';
 import { CURRENCY_INFO, DEFAULT_CURRENCY, isCurrency, type NumberLocale } from './money';
 import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, TransactionType } from './types';
@@ -10,8 +11,9 @@ import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, Transa
  * v5: recurring transfers (recurrings have a kind and a destination account).
  * v6: photos of scanned invoices kept by the user, linked from their expenses.
  * v7: recurring incomes (kind 'income').
+ * v8: savings goals and their contributions.
  */
-export const BACKUP_VERSION = 7;
+export const BACKUP_VERSION = 8;
 
 export interface Backup {
   app: 'arivo';
@@ -23,6 +25,8 @@ export interface Backup {
   records: OccurrenceRecord[];
   loans: Loan[];
   loanRepayments: LoanRepayment[];
+  goals: Goal[];
+  goalContributions: GoalContribution[];
   invoices: Invoice[];
   settings: Record<string, string>;
 }
@@ -169,6 +173,25 @@ export function validateBackup(data: unknown): Backup {
     if (!isInt(r.id) || !isInt(r.amount) || r.amount <= 0 || !isValidISODate(r.date)) fail('invalid repayment');
     if (!loanIds.has(r.loanId)) fail(`repayment ${r.id}: unknown loan`);
     r.note ??= '';
+  }
+  // Files before v8 have no goals.
+  b.goals ??= [];
+  b.goalContributions ??= [];
+  if (!Array.isArray(b.goals) || !Array.isArray(b.goalContributions)) fail('invalid goals');
+  const goalIds = new Set<number>();
+  for (const g of b.goals) {
+    if (!isInt(g.id) || !isStr(g.name) || !isInt(g.targetAmount) || g.targetAmount <= 0 || !isCurrency(g.currency)) fail('invalid goal');
+    if (!isValidISODate(g.startDate) || !isValidISODate(g.targetDate) || g.targetDate <= g.startDate) fail(`invalid goal ${g.id}`);
+    g.accountId ??= null;
+    if (g.accountId != null && !accountIds.has(g.accountId)) fail(`goal ${g.id}: unknown account`);
+    g.note ??= '';
+    g.archived = !!g.archived;
+    goalIds.add(g.id);
+  }
+  for (const c of b.goalContributions) {
+    if (!isInt(c.id) || !isInt(c.amount) || c.amount === 0 || !isValidISODate(c.date)) fail('invalid contribution');
+    if (!goalIds.has(c.goalId)) fail(`contribution ${c.id}: unknown goal`);
+    c.note ??= '';
   }
   if (b.settings != null && typeof b.settings !== 'object') fail('invalid settings');
   return { ...b, version: BACKUP_VERSION, settings: b.settings ?? {} };

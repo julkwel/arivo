@@ -84,6 +84,8 @@ const EMPTY: Snapshot = {
   records: [],
   loans: [],
   loanRepayments: [],
+  goals: [],
+  goalContributions: [],
   settings: {},
 };
 

@@ -245,6 +245,31 @@ export const MIGRATIONS: string[] = [
   DROP TABLE recurrings;
   ALTER TABLE recurrings_v8 RENAME TO recurrings;
   `,
+  // v9: savings goals and the money set aside for them (negative = taken back).
+  // A separate ledger, like loans: accounts are not touched.
+  `
+  CREATE TABLE goals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    target_amount INTEGER NOT NULL CHECK (target_amount > 0),
+    currency TEXT NOT NULL DEFAULT 'MGA',
+    start_date TEXT NOT NULL,
+    target_date TEXT NOT NULL CHECK (target_date > start_date),
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    note TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE goal_contributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL CHECK (amount <> 0),
+    date TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX goal_contributions_goal ON goal_contributions(goal_id);
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

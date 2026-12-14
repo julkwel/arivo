@@ -7,6 +7,7 @@ import { BACKUP_VERSION, type Backup } from '../domain/exchange';
 import { BUNDLED_RATES, type RateTable } from '../domain/fx';
 import { isCurrency, type Currency } from '../domain/money';
 import { loanInterest, type Loan, type LoanDraft, type LoanRepayment, type RepaymentDraft } from '../domain/loans';
+import type { ContributionDraft, Goal, GoalContribution, GoalDraft } from '../domain/goals';
 import type { Account, ISODate, Invoice, OccurrenceRecord, Recurring, Transaction } from '../domain/types';
 import type { TransactionDraft } from '../domain/validation';
 
@@ -77,6 +78,28 @@ interface LoanRow {
 interface RepaymentRow {
   id: number;
   loan_id: number;
+  amount: number;
+  date: string;
+  note: string;
+  created_at: string;
+}
+
+interface GoalRow {
+  id: number;
+  name: string;
+  target_amount: number;
+  currency: string;
+  start_date: string;
+  target_date: string;
+  account_id: number | null;
+  note: string;
+  archived: number;
+  created_at: string;
+}
+
+interface ContributionRow {
+  id: number;
+  goal_id: number;
   amount: number;
   date: string;
   note: string;
@@ -173,6 +196,28 @@ const toRepayment = (r: RepaymentRow): LoanRepayment => ({
   createdAt: r.created_at,
 });
 
+const toGoal = (r: GoalRow): Goal => ({
+  id: r.id,
+  name: r.name,
+  targetAmount: r.target_amount,
+  currency: currencyOf(r.currency),
+  startDate: r.start_date,
+  targetDate: r.target_date,
+  accountId: r.account_id,
+  note: r.note,
+  archived: !!r.archived,
+  createdAt: r.created_at,
+});
+
+const toContribution = (r: ContributionRow): GoalContribution => ({
+  id: r.id,
+  goalId: r.goal_id,
+  amount: r.amount,
+  date: r.date,
+  note: r.note,
+  createdAt: r.created_at,
+});
+
 export interface Snapshot {
   accounts: Account[];
   transactions: Transaction[];
@@ -180,17 +225,21 @@ export interface Snapshot {
   records: OccurrenceRecord[];
   loans: Loan[];
   loanRepayments: LoanRepayment[];
+  goals: Goal[];
+  goalContributions: GoalContribution[];
   settings: Record<string, string>;
 }
 
 export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
-  const [accounts, transactions, recurrings, records, loans, loanRepayments, settings] = await Promise.all([
+  const [accounts, transactions, recurrings, records, loans, loanRepayments, goals, goalContributions, settings] = await Promise.all([
     db.getAllAsync<AccountRow>('SELECT * FROM accounts ORDER BY archived, id'),
     db.getAllAsync<TransactionRow>('SELECT * FROM transactions ORDER BY date DESC, id DESC'),
     db.getAllAsync<RecurringRow>('SELECT * FROM recurrings ORDER BY name COLLATE NOCASE'),
     db.getAllAsync<RecordRow>('SELECT * FROM occurrence_records'),
     db.getAllAsync<LoanRow>('SELECT * FROM loans ORDER BY borrower COLLATE NOCASE, id'),
     db.getAllAsync<RepaymentRow>('SELECT * FROM loan_repayments ORDER BY date DESC, id DESC'),
+    db.getAllAsync<GoalRow>('SELECT * FROM goals ORDER BY archived, target_date, id'),
+    db.getAllAsync<ContributionRow>('SELECT * FROM goal_contributions ORDER BY date DESC, id DESC'),
     db.getAllAsync<{ key: string; value: string }>('SELECT * FROM settings'),
   ]);
   return {
@@ -200,6 +249,8 @@ export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
     records: records.map(toRecord),
     loans: loans.map(toLoan),
     loanRepayments: loanRepayments.map(toRepayment),
+    goals: goals.map(toGoal),
+    goalContributions: goalContributions.map(toContribution),
     settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),
   };
 }
@@ -603,6 +654,92 @@ export async function deleteRepayment(db: SQLiteDatabase, id: number): Promise<v
   await db.runAsync('DELETE FROM loan_repayments WHERE id = ?', id);
 }
 
+// Goals
+
+export async function insertGoal(db: SQLiteDatabase, g: GoalDraft): Promise<number> {
+  const r = await db.runAsync(
+    `INSERT INTO goals (name, target_amount, currency, start_date, target_date, account_id, note, archived, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    g.name.trim(),
+    g.targetAmount,
+    g.currency,
+    g.startDate,
+    g.targetDate,
+    g.accountId,
+    g.note.trim(),
+    g.archived ? 1 : 0,
+    now(),
+  );
+  return r.lastInsertRowId;
+}
+
+export async function updateGoal(db: SQLiteDatabase, id: number, g: GoalDraft): Promise<void> {
+  await db.runAsync(
+    `UPDATE goals SET name = ?, target_amount = ?, currency = ?, start_date = ?, target_date = ?, account_id = ?, note = ?,
+     archived = ? WHERE id = ?`,
+    g.name.trim(),
+    g.targetAmount,
+    g.currency,
+    g.startDate,
+    g.targetDate,
+    g.accountId,
+    g.note.trim(),
+    g.archived ? 1 : 0,
+    id,
+  );
+}
+
+/** Bought (or given up): the goal leaves the active ones, its contributions stay. */
+export async function setGoalArchived(db: SQLiteDatabase, id: number, archived: boolean): Promise<void> {
+  await db.runAsync('UPDATE goals SET archived = ? WHERE id = ?', archived ? 1 : 0, id);
+}
+
+/** Its contributions go with it (ON DELETE CASCADE). */
+export async function deleteGoal(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.runAsync('DELETE FROM goals WHERE id = ?', id);
+}
+
+/** Thrown when a write would take back more than the goal holds. */
+export class GoalOverdrawnError extends Error {}
+
+async function goalSaved(db: SQLiteDatabase, goalId: number, exceptId = 0): Promise<number> {
+  const sum = await db.getFirstAsync<{ s: number | null }>(
+    'SELECT SUM(amount) AS s FROM goal_contributions WHERE goal_id = ? AND id <> ?',
+    goalId,
+    exceptId,
+  );
+  return sum?.s ?? 0;
+}
+
+/** Checked again inside the transaction, so a double tap cannot take back more than saved. */
+export async function insertContribution(db: SQLiteDatabase, c: ContributionDraft): Promise<number> {
+  let id = 0;
+  await db.withTransactionAsync(async () => {
+    if (!(await db.getFirstAsync('SELECT id FROM goals WHERE id = ?', c.goalId))) throw new Error('unknown goal');
+    if ((await goalSaved(db, c.goalId)) + c.amount < 0) throw new GoalOverdrawnError('withdrawal above saved');
+    const res = await db.runAsync(
+      'INSERT INTO goal_contributions (goal_id, amount, date, note, created_at) VALUES (?, ?, ?, ?, ?)',
+      c.goalId,
+      c.amount,
+      c.date,
+      c.note.trim(),
+      now(),
+    );
+    id = res.lastInsertRowId;
+  });
+  return id;
+}
+
+/** Deleting a contribution cannot leave the goal below zero (a later withdrawal relied on it). */
+export async function deleteContribution(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const row = await db.getFirstAsync<{ goal_id: number }>('SELECT goal_id FROM goal_contributions WHERE id = ?', id);
+    if (!row) return;
+    if ((await goalSaved(db, row.goal_id, id)) < 0) throw new GoalOverdrawnError('saved below zero');
+    await db.runAsync('DELETE FROM goal_contributions WHERE id = ?', id);
+  });
+}
+
 // Settings
 
 export async function setSetting(db: SQLiteDatabase, key: string, value: string): Promise<void> {
@@ -774,12 +911,12 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
 
 /**
  * Erases everything the user entered (accounts, operations, invoice photos, recurring payments,
- * loans, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
+ * loans, savings goals, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
  */
 export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
+      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
     );
   });
 }
@@ -788,7 +925,7 @@ export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
 export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
+      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
     );
     for (const i of b.invoices) {
       await db.runAsync('INSERT INTO invoices (id, image, created_at) VALUES (?, ?, ?)', i.id, i.image, i.createdAt);
@@ -830,6 +967,33 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
         a.initialBalance,
         a.archived ? 1 : 0,
         a.createdAt,
+      );
+    }
+    for (const g of b.goals) {
+      await db.runAsync(
+        `INSERT INTO goals (id, name, target_amount, currency, start_date, target_date, account_id, note, archived, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        g.id,
+        g.name,
+        g.targetAmount,
+        g.currency,
+        g.startDate,
+        g.targetDate,
+        g.accountId,
+        g.note,
+        g.archived ? 1 : 0,
+        g.createdAt,
+      );
+    }
+    for (const c of b.goalContributions) {
+      await db.runAsync(
+        'INSERT INTO goal_contributions (id, goal_id, amount, date, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        c.id,
+        c.goalId,
+        c.amount,
+        c.date,
+        c.note,
+        c.createdAt,
       );
     }
     for (const r of b.recurrings) {
