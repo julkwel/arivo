@@ -423,6 +423,10 @@ export const fr = {
     restoreConfirm: 'Toutes les données actuelles seront remplacées par la sauvegarde. Continuer ?',
     restoreDone: 'Sauvegarde restaurée.',
     restoreError: 'Fichier invalide ou sauvegarde abîmée.',
+    erase: 'Effacer toutes mes données',
+    eraseConfirm:
+      'Comptes, opérations, photos de factures, paiements récurrents, prêts, réglages et code PIN seront définitivement effacés de cet appareil. Sauvegardez avant si besoin. Continuer ?',
+    eraseAction: 'Tout effacer',
     shareUnavailable: 'Partage indisponible sur cet appareil.',
     about: 'Arivo · budget hors ligne · données stockées uniquement sur ce téléphone.',
   },

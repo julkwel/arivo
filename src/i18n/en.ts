@@ -419,6 +419,10 @@ export const en: Dictionary = {
     exportCsv: 'Export transactions (CSV)',
     restore: 'Restore a backup',
     restoreConfirm: 'All current data will be replaced by the backup. Continue?',
+    erase: 'Erase all my data',
+    eraseConfirm:
+      'Accounts, operations, invoice photos, recurring payments, loans, settings and PIN will be permanently erased from this device. Back up first if needed. Continue?',
+    eraseAction: 'Erase everything',
     restoreDone: 'Backup restored.',
     restoreError: 'Invalid file or damaged backup.',
     shareUnavailable: 'Sharing is unavailable on this device.',

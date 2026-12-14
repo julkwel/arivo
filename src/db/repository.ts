@@ -751,6 +751,18 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
   };
 }
 
+/**
+ * Erases everything the user entered (accounts, operations, invoice photos, recurring payments,
+ * loans, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
+ */
+export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(
+      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
+    );
+  });
+}
+
 /** Replaces all data with the backup's content, atomically. */
 export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void> {
   await db.withTransactionAsync(async () => {

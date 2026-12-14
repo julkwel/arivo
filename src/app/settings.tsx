@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { amountToInput, currencySymbol, minorFactor, parseAmount } from '../domain/money';
+import { eraseAllData } from '../db/repository';
 import { formatDate } from '../i18n';
 import { SharingUnavailableError, pickBackup, restoreBackup, shareBackup, shareCSV } from '../services/backup';
 import { requestNotificationPermission } from '../services/notifications';
@@ -18,7 +19,8 @@ export default function SettingsScreen() {
   const app = useApp();
   const { t, theme, lang, prefs, setSetting, setMainCurrency, db, mutate, fx } = app;
   const router = useRouter();
-  const pinOn = !!useLock().enabled;
+  const { enabled: pinEnabled, removePin } = useLock();
+  const pinOn = !!pinEnabled;
   const [bioAvailable, setBioAvailable] = useState(false);
   // null = not being edited: shows the saved threshold in the current currency and language.
   const [typedThreshold, setTypedThreshold] = useState<string | null>(null);
@@ -83,6 +85,25 @@ export default function SettingsScreen() {
       alert(t.settings.restore, t.settings.restoreError);
     }
   };
+
+  // Everything lives on the device: erasing here deletes the user's data for good.
+  const erase = () =>
+    alert(t.settings.erase, t.settings.eraseConfirm, [
+      { text: t.common.cancel, style: 'cancel' },
+      {
+        text: t.settings.eraseAction,
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await removePin();
+            await mutate(eraseAllData);
+            router.replace('/');
+          } catch (e) {
+            fail(e);
+          }
+        },
+      },
+    ]);
 
   return (
     <Screen title={t.settings.title} back>
@@ -210,6 +231,8 @@ export default function SettingsScreen() {
         <ListRow icon="document-text-outline" label={t.settings.exportCsv} onPress={exportCSV} />
         <Divider />
         <ListRow icon="cloud-download-outline" label={t.settings.restore} onPress={restore} />
+        <Divider />
+        <ListRow icon="trash-outline" label={t.settings.erase} color={theme.expense} onPress={erase} />
       </Card>
       <AppText variant="caption" muted style={{ marginTop: space.xl, textAlign: 'center' }}>
         {t.settings.about}

@@ -370,6 +370,9 @@ body {
   font-size: 14px;
   color: var(--muted);
 }
+.foot a {
+  color: inherit;
+}
 
 /* Tablet */
 @media (max-width: 1080px) {
