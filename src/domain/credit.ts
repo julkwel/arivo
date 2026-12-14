@@ -25,6 +25,8 @@ export interface Credit {
   /** Remaining capital according to the bank, at `bankRemainingDate`; null = not given. */
   bankRemaining: number | null;
   bankRemainingDate: ISODate | null;
+  /** Recurring payment created from this credit (its monthly payment as a due date), if any. */
+  recurringId: number | null;
   note: string;
   createdAt: string;
 }

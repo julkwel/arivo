@@ -1,4 +1,5 @@
 import { isValidISODate } from './dates';
+import type { Credit } from './credit';
 import type { Goal, GoalContribution } from './goals';
 import type { Loan, LoanRepayment } from './loans';
 import { CURRENCY_INFO, DEFAULT_CURRENCY, isCurrency, type NumberLocale } from './money';
@@ -12,8 +13,9 @@ import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, Transa
  * v6: photos of scanned invoices kept by the user, linked from their expenses.
  * v7: recurring incomes (kind 'income').
  * v8: savings goals and their contributions.
+ * v9: bank credits (fixed monthly payment, optional link to their recurring).
  */
-export const BACKUP_VERSION = 8;
+export const BACKUP_VERSION = 9;
 
 export interface Backup {
   app: 'arivo';
@@ -27,6 +29,7 @@ export interface Backup {
   loanRepayments: LoanRepayment[];
   goals: Goal[];
   goalContributions: GoalContribution[];
+  credits: Credit[];
   invoices: Invoice[];
   settings: Record<string, string>;
 }
@@ -197,6 +200,26 @@ export function validateBackup(data: unknown): Backup {
     if (!isInt(c.id) || !isInt(c.amount) || c.amount === 0 || !isValidISODate(c.date)) fail('invalid contribution');
     if (!goalIds.has(c.goalId)) fail(`contribution ${c.id}: unknown goal`);
     c.note ??= '';
+  }
+  // Files before v9 have no credits.
+  b.credits ??= [];
+  if (!Array.isArray(b.credits)) fail('invalid credits');
+  for (const c of b.credits) {
+    if (!isInt(c.id) || !isStr(c.bank) || !isInt(c.principal) || c.principal <= 0 || !isCurrency(c.currency)) fail('invalid credit');
+    if (!isInt(c.monthlyPayment) || c.monthlyPayment <= 0) fail(`invalid credit ${c.id}`);
+    if (![c.disbursementDate, c.firstPaymentDate, c.lastPaymentDate].every((d) => isStr(d) && isValidISODate(d))) fail(`invalid credit ${c.id}`);
+    if (c.firstPaymentDate <= c.disbursementDate || c.lastPaymentDate < c.firstPaymentDate) fail(`invalid credit ${c.id}`);
+    c.annualRate ??= null;
+    if (c.annualRate != null && !(typeof c.annualRate === 'number' && c.annualRate >= 0)) fail(`invalid credit ${c.id}`);
+    c.deferralCapitalized = c.deferralCapitalized !== false;
+    c.bankRemaining ??= null;
+    c.bankRemainingDate ??= null;
+    if (c.bankRemaining != null && (!isInt(c.bankRemaining) || c.bankRemaining < 0)) fail(`invalid credit ${c.id}`);
+    if (c.bankRemainingDate != null && !isValidISODate(c.bankRemainingDate)) fail(`invalid credit ${c.id}`);
+    c.recurringId ??= null;
+    if (c.recurringId != null && !recurringIds.has(c.recurringId)) fail(`credit ${c.id}: unknown recurring`);
+    c.note ??= '';
+    c.createdAt ??= '';
   }
   if (b.settings != null && typeof b.settings !== 'object') fail('invalid settings');
   return { ...b, version: BACKUP_VERSION, settings: b.settings ?? {} };

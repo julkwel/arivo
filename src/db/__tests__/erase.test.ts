@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eraseAllData, insertAccount, insertContribution, insertGoal, setSetting } from '../repository';
+import { eraseAllData, insertAccount, insertContribution, insertCredit, insertGoal, setSetting } from '../repository';
 import { memoryDb } from './sqlite';
 
 describe('eraseAllData', () => {
@@ -18,6 +18,21 @@ describe('eraseAllData', () => {
       archived: false,
     });
     await insertContribution(db, { goalId: goal, amount: 300000, date: '2027-01-02', note: '' });
+    await insertCredit(db, {
+      bank: 'MCB',
+      principal: 60000000,
+      currency: 'MGA',
+      disbursementDate: '2024-06-02',
+      firstPaymentDate: '2025-06-02',
+      lastPaymentDate: '2029-09-02',
+      monthlyPayment: 1350000,
+      annualRate: null,
+      deferralCapitalized: true,
+      bankRemaining: null,
+      bankRemainingDate: null,
+      recurringId: null,
+      note: '',
+    });
     expect(raw.prepare('SELECT COUNT(*) AS n FROM goal_contributions').get()).toEqual({ n: 1 });
     raw.exec("INSERT INTO exchange_rates (currency, rate) VALUES ('EUR', 0.9)");
 
@@ -26,7 +41,7 @@ describe('eraseAllData', () => {
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[])
       .map((r) => r.name)
       .filter((n) => !/rate|exchange/.test(n));
-    expect(tables).toEqual(expect.arrayContaining(['goals', 'goal_contributions']));
+    expect(tables).toEqual(expect.arrayContaining(['goals', 'goal_contributions', 'credits']));
     for (const name of tables) expect(raw.prepare(`SELECT COUNT(*) AS n FROM ${name}`).get(), name).toEqual({ n: 0 });
     expect(raw.prepare('SELECT COUNT(*) AS n FROM exchange_rates').get()).toEqual({ n: 1 });
   });

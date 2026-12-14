@@ -8,6 +8,7 @@ import { BUNDLED_RATES, type RateTable } from '../domain/fx';
 import { isCurrency, type Currency } from '../domain/money';
 import { loanInterest, type Loan, type LoanDraft, type LoanRepayment, type RepaymentDraft } from '../domain/loans';
 import type { ContributionDraft, Goal, GoalContribution, GoalDraft } from '../domain/goals';
+import type { Credit, CreditDraft } from '../domain/credit';
 import type { Account, ISODate, Invoice, OccurrenceRecord, Recurring, Transaction } from '../domain/types';
 import type { TransactionDraft } from '../domain/validation';
 
@@ -102,6 +103,24 @@ interface ContributionRow {
   goal_id: number;
   amount: number;
   date: string;
+  note: string;
+  created_at: string;
+}
+
+interface CreditRow {
+  id: number;
+  bank: string;
+  principal: number;
+  currency: string;
+  disbursement_date: string;
+  first_payment_date: string;
+  last_payment_date: string;
+  monthly_payment: number;
+  annual_rate: number | null;
+  deferral_capitalized: number;
+  bank_remaining: number | null;
+  bank_remaining_date: string | null;
+  recurring_id: number | null;
   note: string;
   created_at: string;
 }
@@ -218,6 +237,24 @@ const toContribution = (r: ContributionRow): GoalContribution => ({
   createdAt: r.created_at,
 });
 
+const toCredit = (r: CreditRow): Credit => ({
+  id: r.id,
+  bank: r.bank,
+  principal: r.principal,
+  currency: currencyOf(r.currency),
+  disbursementDate: r.disbursement_date,
+  firstPaymentDate: r.first_payment_date,
+  lastPaymentDate: r.last_payment_date,
+  monthlyPayment: r.monthly_payment,
+  annualRate: r.annual_rate,
+  deferralCapitalized: !!r.deferral_capitalized,
+  bankRemaining: r.bank_remaining,
+  bankRemainingDate: r.bank_remaining_date,
+  recurringId: r.recurring_id,
+  note: r.note,
+  createdAt: r.created_at,
+});
+
 export interface Snapshot {
   accounts: Account[];
   transactions: Transaction[];
@@ -227,11 +264,12 @@ export interface Snapshot {
   loanRepayments: LoanRepayment[];
   goals: Goal[];
   goalContributions: GoalContribution[];
+  credits: Credit[];
   settings: Record<string, string>;
 }
 
 export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
-  const [accounts, transactions, recurrings, records, loans, loanRepayments, goals, goalContributions, settings] = await Promise.all([
+  const [accounts, transactions, recurrings, records, loans, loanRepayments, goals, goalContributions, credits, settings] = await Promise.all([
     db.getAllAsync<AccountRow>('SELECT * FROM accounts ORDER BY archived, id'),
     db.getAllAsync<TransactionRow>('SELECT * FROM transactions ORDER BY date DESC, id DESC'),
     db.getAllAsync<RecurringRow>('SELECT * FROM recurrings ORDER BY name COLLATE NOCASE'),
@@ -240,6 +278,7 @@ export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
     db.getAllAsync<RepaymentRow>('SELECT * FROM loan_repayments ORDER BY date DESC, id DESC'),
     db.getAllAsync<GoalRow>('SELECT * FROM goals ORDER BY archived, target_date, id'),
     db.getAllAsync<ContributionRow>('SELECT * FROM goal_contributions ORDER BY date DESC, id DESC'),
+    db.getAllAsync<CreditRow>('SELECT * FROM credits ORDER BY last_payment_date, id'),
     db.getAllAsync<{ key: string; value: string }>('SELECT * FROM settings'),
   ]);
   return {
@@ -251,6 +290,7 @@ export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
     loanRepayments: loanRepayments.map(toRepayment),
     goals: goals.map(toGoal),
     goalContributions: goalContributions.map(toContribution),
+    credits: credits.map(toCredit),
     settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),
   };
 }
@@ -654,6 +694,51 @@ export async function deleteRepayment(db: SQLiteDatabase, id: number): Promise<v
   await db.runAsync('DELETE FROM loan_repayments WHERE id = ?', id);
 }
 
+// Credits
+
+const CREDIT_COLUMNS = `bank, principal, currency, disbursement_date, first_payment_date, last_payment_date, monthly_payment,
+  annual_rate, deferral_capitalized, bank_remaining, bank_remaining_date, note`;
+
+const creditValues = (c: CreditDraft) => [
+  c.bank.trim(),
+  c.principal,
+  c.currency,
+  c.disbursementDate,
+  c.firstPaymentDate,
+  c.lastPaymentDate,
+  c.monthlyPayment,
+  c.annualRate,
+  c.deferralCapitalized ? 1 : 0,
+  c.bankRemaining,
+  c.bankRemaining == null ? null : c.bankRemainingDate,
+  c.note.trim(),
+];
+
+export async function insertCredit(db: SQLiteDatabase, c: CreditDraft): Promise<number> {
+  const r = await db.runAsync(
+    `INSERT INTO credits (${CREDIT_COLUMNS}, recurring_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ...creditValues(c),
+    c.recurringId,
+    now(),
+  );
+  return r.lastInsertRowId;
+}
+
+/** The link to a recurring is not changed here. */
+export async function updateCredit(db: SQLiteDatabase, id: number, c: CreditDraft): Promise<void> {
+  await db.runAsync(
+    `UPDATE credits SET bank = ?, principal = ?, currency = ?, disbursement_date = ?, first_payment_date = ?, last_payment_date = ?,
+     monthly_payment = ?, annual_rate = ?, deferral_capitalized = ?, bank_remaining = ?, bank_remaining_date = ?, note = ? WHERE id = ?`,
+    ...creditValues(c),
+    id,
+  );
+}
+
+/** Its recurring payment, if any, stays: it may already have payments. */
+export async function deleteCredit(db: SQLiteDatabase, id: number): Promise<void> {
+  await db.runAsync('DELETE FROM credits WHERE id = ?', id);
+}
+
 // Goals
 
 export async function insertGoal(db: SQLiteDatabase, g: GoalDraft): Promise<number> {
@@ -911,12 +996,12 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
 
 /**
  * Erases everything the user entered (accounts, operations, invoice photos, recurring payments,
- * loans, savings goals, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
+ * loans, bank credits, savings goals, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
  */
 export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
+      'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
     );
   });
 }
@@ -925,7 +1010,7 @@ export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
 export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
+      'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
     );
     for (const i of b.invoices) {
       await db.runAsync('INSERT INTO invoices (id, image, created_at) VALUES (?, ?, ?)', i.id, i.image, i.createdAt);
@@ -1041,6 +1126,15 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
         t.rate,
         t.rateDate,
         t.invoiceId ?? null,
+      );
+    }
+    for (const c of b.credits) {
+      await db.runAsync(
+        `INSERT INTO credits (id, ${CREDIT_COLUMNS}, recurring_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        c.id,
+        ...creditValues(c),
+        c.recurringId,
+        c.createdAt,
       );
     }
     for (const rec of b.records) {

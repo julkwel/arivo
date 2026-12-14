@@ -32,6 +32,7 @@ function mcb(p: Partial<Credit> = {}): Credit {
     deferralCapitalized: true,
     bankRemaining: null,
     bankRemainingDate: null,
+    recurringId: null,
     note: '',
     createdAt: '',
     ...p,

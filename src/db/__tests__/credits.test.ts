@@ -1,0 +1,89 @@
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, it } from 'vitest';
+import type { CreditDraft } from '../../domain/credit';
+import { validateBackup } from '../../domain/exchange';
+import { deleteCredit, exportBackup, insertCredit, loadSnapshot, restoreBackup, updateCredit } from '../repository';
+import { MIGRATIONS, migrate } from '../schema';
+import { adapter, memoryDb } from './sqlite';
+
+const MCB: CreditDraft = {
+  bank: ' MCB ',
+  principal: 60_000_000,
+  currency: 'MGA',
+  disbursementDate: '2024-06-02',
+  firstPaymentDate: '2025-06-02',
+  lastPaymentDate: '2029-09-02',
+  monthlyPayment: 1_350_000,
+  annualRate: null,
+  deferralCapitalized: true,
+  bankRemaining: 36_000_000,
+  bankRemainingDate: '2026-12-14',
+  recurringId: null,
+  note: '',
+};
+
+describe('bank credits in the database', () => {
+  it('stores, updates and deletes a credit without touching accounts', async () => {
+    const { db } = await memoryDb();
+    const id = await insertCredit(db, MCB);
+    const s = await loadSnapshot(db);
+    expect(s.credits).toEqual([expect.objectContaining({ id, bank: 'MCB', principal: 60_000_000, deferralCapitalized: true, bankRemaining: 36_000_000 })]);
+    expect(s.transactions).toEqual([]);
+
+    // Without a bank figure, its date goes too.
+    await updateCredit(db, id, { ...MCB, annualRate: 7.5, deferralCapitalized: false, bankRemaining: null });
+    expect((await loadSnapshot(db)).credits[0]).toMatchObject({
+      annualRate: 7.5,
+      deferralCapitalized: false,
+      bankRemaining: null,
+      bankRemainingDate: null,
+    });
+    await deleteCredit(db, id);
+    expect((await loadSnapshot(db)).credits).toEqual([]);
+  });
+
+  it('round-trips credits through a backup and restores older files without credits', async () => {
+    const { db } = await memoryDb();
+    await insertCredit(db, MCB);
+    const backup = validateBackup(JSON.parse(JSON.stringify(await exportBackup(db))));
+    expect(backup.version).toBe(9);
+    const other = await memoryDb();
+    await restoreBackup(other.db, backup);
+    expect((await loadSnapshot(other.db)).credits).toEqual((await loadSnapshot(db)).credits);
+    expect(() => validateBackup({ ...backup, credits: [{ ...backup.credits[0], lastPaymentDate: '2025-01-01' }] })).toThrow(/invalid credit/);
+    expect(() => validateBackup({ ...backup, credits: [{ ...backup.credits[0], recurringId: 42 }] })).toThrow(/unknown recurring/);
+
+    // A v8 file has no credits: restoring it leaves none.
+    const { credits: _c, ...v8 } = { ...backup, version: 8 };
+    await restoreBackup(other.db, validateBackup(JSON.parse(JSON.stringify(v8))));
+    expect((await loadSnapshot(other.db)).credits).toEqual([]);
+  });
+});
+
+describe('migration v10', () => {
+  it('adds credits without touching existing data', async () => {
+    const raw = new DatabaseSync(':memory:');
+    for (let v = 0; v < 9; v++) raw.exec(MIGRATIONS[v]);
+    raw.exec(`
+      PRAGMA user_version = 9;
+      INSERT INTO accounts (id, name, type, color, initial_balance, created_at) VALUES (1, 'MVola', 'mobile', '#000', 0, '2026-12-01T00:00:00Z');
+      INSERT INTO goals (name, target_amount, start_date, target_date, created_at) VALUES ('Moto', 1950000, '2026-12-15', '2027-06-30', '');
+    `);
+    await migrate(adapter(raw));
+    expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
+    expect(raw.prepare('SELECT name FROM goals').all()).toEqual([{ name: 'Moto' }]);
+    const insert = (first: string, last: string, payment = 1) =>
+      raw.exec(`INSERT INTO credits (bank, principal, disbursement_date, first_payment_date, last_payment_date, monthly_payment, created_at)
+        VALUES ('MCB', 100, '2024-06-02', '${first}', '${last}', ${payment}, '')`);
+    insert('2025-06-02', '2029-09-02');
+    expect(raw.prepare('SELECT currency, deferral_capitalized, annual_rate, note FROM credits').get()).toEqual({
+      currency: 'MGA',
+      deferral_capitalized: 1,
+      annual_rate: null,
+      note: '',
+    });
+    expect(() => insert('2024-06-01', '2029-09-02')).toThrow(/CHECK/);
+    expect(() => insert('2025-06-02', '2025-05-02')).toThrow(/CHECK/);
+    expect(() => insert('2025-06-02', '2029-09-02', 0)).toThrow(/CHECK/);
+  });
+});

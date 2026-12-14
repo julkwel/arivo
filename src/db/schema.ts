@@ -270,6 +270,27 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX goal_contributions_goal ON goal_contributions(goal_id);
   `,
+  // v10: bank credits the user repays with a fixed monthly payment. A separate ledger:
+  // nothing per payment, accounts are not touched; the optional recurring is its due date.
+  `
+  CREATE TABLE credits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bank TEXT NOT NULL,
+    principal INTEGER NOT NULL CHECK (principal > 0),
+    currency TEXT NOT NULL DEFAULT 'MGA',
+    disbursement_date TEXT NOT NULL,
+    first_payment_date TEXT NOT NULL CHECK (first_payment_date > disbursement_date),
+    last_payment_date TEXT NOT NULL CHECK (last_payment_date >= first_payment_date),
+    monthly_payment INTEGER NOT NULL CHECK (monthly_payment > 0),
+    annual_rate REAL CHECK (annual_rate IS NULL OR annual_rate >= 0),
+    deferral_capitalized INTEGER NOT NULL DEFAULT 1,
+    bank_remaining INTEGER CHECK (bank_remaining IS NULL OR bank_remaining >= 0),
+    bank_remaining_date TEXT,
+    recurring_id INTEGER REFERENCES recurrings(id) ON DELETE SET NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {
