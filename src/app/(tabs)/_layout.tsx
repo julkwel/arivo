@@ -69,17 +69,17 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="recurring"
-        options={{
-          title: t.tabs.recurring,
-          tabBarIcon: icon('repeat-outline', 'repeat'),
-        }}
-      />
-      <Tabs.Screen
         name="accounts"
         options={{
           title: t.tabs.accounts,
           tabBarIcon: icon('wallet-outline', 'wallet'),
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: t.tabs.settings,
+          tabBarIcon: icon('settings-outline', 'settings'),
         }}
       />
     </Tabs>

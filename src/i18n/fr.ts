@@ -100,8 +100,8 @@ export const fr = {
   tabs: {
     dashboard: 'Accueil',
     transactions: 'Historique',
-    recurring: 'Récurrents',
     accounts: 'Comptes',
+    settings: 'Réglages',
   },
   types: {
     income: 'Revenu',

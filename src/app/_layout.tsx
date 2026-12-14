@@ -51,7 +51,7 @@ function Navigator() {
           <Stack.Screen name="goal" />
           <Stack.Screen name="forecast" />
           <Stack.Screen name="analytics" />
-          <Stack.Screen name="settings" />
+          <Stack.Screen name="recurring" />
           <Stack.Screen name="rates" />
         </Stack>
       </OnboardingGate>

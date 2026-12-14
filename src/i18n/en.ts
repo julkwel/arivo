@@ -99,8 +99,8 @@ export const en: Dictionary = {
   tabs: {
     dashboard: 'Home',
     transactions: 'History',
-    recurring: 'Recurring',
     accounts: 'Accounts',
+    settings: 'Settings',
   },
   types: {
     income: 'Income',

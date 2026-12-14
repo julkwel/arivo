@@ -79,7 +79,6 @@ export default function Dashboard() {
           <IconButton icon="notifications-outline" label={t.forecast.alerts} onPress={() => router.push('/forecast')} />
           {forecast.alerts.length ? <View style={[styles.badge, { backgroundColor: theme.accent }]} /> : null}
         </View>
-        <IconButton icon="settings-outline" label={t.settings.title} onPress={() => router.push('/settings')} />
       </View>
 
       <View style={{ marginTop: space.xl, marginBottom: space.lg }}>

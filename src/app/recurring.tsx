@@ -2,15 +2,15 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { findCategory } from '../../domain/categories';
-import { addDays, addMonths, endOfMonth, startOfMonth } from '../../domain/dates';
-import { monthlyEquivalent, nextUnpaid, occurrencesBetween, recurringAmount } from '../../domain/recurring';
-import type { RecurringKind } from '../../domain/types';
-import { formatDate, formatMonth } from '../../i18n';
-import { useApp } from '../../state/AppProvider';
-import { Amount, AppText, Card, Empty, IconBadge, IconButton, Screen, Segmented, SectionTitle, type IconName } from '../../ui/components';
-import { OccurrenceRow } from '../../ui/OccurrenceRow';
-import { space } from '../../ui/theme';
+import { findCategory } from '../domain/categories';
+import { addDays, addMonths, endOfMonth, startOfMonth } from '../domain/dates';
+import { monthlyEquivalent, nextUnpaid, occurrencesBetween, recurringAmount } from '../domain/recurring';
+import type { RecurringKind } from '../domain/types';
+import { formatDate, formatMonth } from '../i18n';
+import { useApp } from '../state/AppProvider';
+import { Amount, AppText, Card, Empty, IconBadge, IconButton, Screen, Segmented, SectionTitle, type IconName } from '../ui/components';
+import { OccurrenceRow } from '../ui/OccurrenceRow';
+import { space } from '../ui/theme';
 
 export default function RecurringScreen() {
   const { t, theme, lang, today, recurrings, records, fx, money } = useApp();
@@ -47,6 +47,7 @@ export default function RecurringScreen() {
 
   return (
     <Screen
+      back
       title={t.recurring.title}
       right={<IconButton icon="add" label={t.recurring.new} onPress={() => router.push('/recurring-form')} />}
     >

@@ -1,19 +1,19 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { amountToInput, currencySymbol, minorFactor, parseAmount } from '../domain/money';
-import { eraseAllData } from '../db/repository';
-import { formatDate } from '../i18n';
-import { SharingUnavailableError, pickBackup, restoreBackup, shareBackup, shareCSV } from '../services/backup';
-import { requestNotificationPermission } from '../services/notifications';
-import { authenticateBiometric, biometricsAvailable } from '../services/security';
-import { useApp } from '../state/AppProvider';
-import { useLock } from '../state/LockProvider';
-import type { LanguageSetting, ThemeSetting } from '../state/settings';
-import { AppText, Card, Divider, Field, Input, ListRow, Screen, Segmented, SectionTitle, SwitchRow } from '../ui/components';
-import { CurrencyPicker, RatesSourceField } from '../ui/pickers';
-import { space } from '../ui/theme';
-import { alert } from '../ui/alert';
+import { amountToInput, currencySymbol, minorFactor, parseAmount } from '../../domain/money';
+import { eraseAllData } from '../../db/repository';
+import { formatDate } from '../../i18n';
+import { SharingUnavailableError, pickBackup, restoreBackup, shareBackup, shareCSV } from '../../services/backup';
+import { requestNotificationPermission } from '../../services/notifications';
+import { authenticateBiometric, biometricsAvailable } from '../../services/security';
+import { useApp } from '../../state/AppProvider';
+import { useLock } from '../../state/LockProvider';
+import type { LanguageSetting, ThemeSetting } from '../../state/settings';
+import { AppText, Card, Divider, Field, Input, ListRow, Screen, Segmented, SectionTitle, SwitchRow } from '../../ui/components';
+import { CurrencyPicker, RatesSourceField } from '../../ui/pickers';
+import { space } from '../../ui/theme';
+import { alert } from '../../ui/alert';
 
 export default function SettingsScreen() {
   const app = useApp();
@@ -106,7 +106,7 @@ export default function SettingsScreen() {
     ]);
 
   return (
-    <Screen title={t.settings.title} back>
+    <Screen title={t.settings.title}>
       <SectionTitle>{t.settings.appearance}</SectionTitle>
       <Field label={t.settings.theme}>
         <Segmented<ThemeSetting>
