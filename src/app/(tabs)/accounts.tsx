@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { totalBalance } from '../../domain/balances';
+import { goalStates, reservedTotal } from '../../domain/goals';
 import { loanStates, summarizeLoans } from '../../domain/loans';
 import type { Account } from '../../domain/types';
 import { useApp } from '../../state/AppProvider';
@@ -11,13 +12,15 @@ import { ACCOUNT_ICONS } from '../../ui/pickers';
 import { space } from '../../ui/theme';
 
 export default function Accounts() {
-  const { t, theme, accounts, balances, prefs, transactions, fx, loans, loanRepayments, today } = useApp();
+  const { t, theme, accounts, balances, prefs, transactions, fx, loans, loanRepayments, goals, goalContributions, today } = useApp();
   const router = useRouter();
   const [showArchived, setShowArchived] = useState(false);
   const active = accounts.filter((a) => !a.archived);
   const archived = accounts.filter((a) => a.archived);
   const total = totalBalance(accounts, balances, { excludeSavings: prefs.excludeSavings }, fx);
   const loansLeft = summarizeLoans(loanStates(loans, loanRepayments, today)).remaining;
+  const activeGoals = goals.filter((g) => !g.archived).length;
+  const reserved = reservedTotal(goalStates(goals, goalContributions, today));
 
   const row = (a: Account) => {
     const balance = balances.get(a.id) ?? 0;
@@ -78,6 +81,20 @@ export default function Accounts() {
             </AppText>
           </View>
           {loans.length ? <Amount value={loansLeft} currency="MGA" /> : null}
+          <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
+        </View>
+      </Card>
+      <SectionTitle>{t.goals.title}</SectionTitle>
+      <Card onPress={() => router.push('/goals')}>
+        <View style={styles.row}>
+          <IconBadge icon="flag-outline" color={theme.income} size={44} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="bodyStrong">{t.goals.entry}</AppText>
+            <AppText variant="caption" muted>
+              {activeGoals ? `${t.goals.count(activeGoals)} · ${t.goals.reserved.toLowerCase()}` : t.goals.new}
+            </AppText>
+          </View>
+          {activeGoals ? <Amount value={reserved} currency="MGA" /> : null}
           <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
         </View>
       </Card>

@@ -95,32 +95,36 @@ export function CurrencyPicker({ value, onChange, disabled }: { value: Currency;
   );
 }
 
-/** Date chip that opens a month calendar; quick buttons for today / yesterday. */
+/** Date chip that opens a month calendar; quick buttons for today / yesterday (or `presets`). */
 export function DateField({
   value,
   onChange,
   allowClear,
   clearLabel,
+  presets,
 }: {
   value: ISODate | null;
   onChange: (d: ISODate | null) => void;
   allowClear?: boolean;
   /** Label of the "no date" chip (default: no end). */
   clearLabel?: string;
+  /** Quick buttons shown instead of today / yesterday. */
+  presets?: { label: string; date: ISODate }[];
 }) {
   const { t, lang, today } = useApp();
   const [open, setOpen] = useState(false);
+  const quick = presets ?? [
+    { label: t.common.today, date: today },
+    { label: t.common.yesterday, date: addDays(today, -1) },
+  ];
+  const other = !!value && !quick.some((p) => p.date === value);
   return (
     <>
       <ChipRow>
-        <Chip label={t.common.today} selected={value === today} onPress={() => onChange(today)} />
-        <Chip label={t.common.yesterday} selected={value === addDays(today, -1)} onPress={() => onChange(addDays(today, -1))} />
-        <Chip
-          icon="calendar-outline"
-          label={value && value !== today && value !== addDays(today, -1) ? formatDate(value, lang) : '…'}
-          selected={!!value && value !== today && value !== addDays(today, -1)}
-          onPress={() => setOpen(true)}
-        />
+        {quick.map((p) => (
+          <Chip key={p.label} label={p.label} selected={value === p.date} onPress={() => onChange(p.date)} />
+        ))}
+        <Chip icon="calendar-outline" label={other && value ? formatDate(value, lang) : '…'} selected={other} onPress={() => setOpen(true)} />
         {allowClear ? <Chip label={clearLabel ?? t.recurring.noEnd} selected={!value} onPress={() => onChange(null)} /> : null}
       </ChipRow>
       <CalendarModal

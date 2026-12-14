@@ -6,10 +6,12 @@ import { accountDistribution, periodTotals } from '../../domain/balances';
 import { findCategory } from '../../domain/categories';
 import { endOfMonth, startOfMonth } from '../../domain/dates';
 import { computeForecast } from '../../domain/forecast';
+import { goalStates } from '../../domain/goals';
 import { loanStates, summarizeLoans } from '../../domain/loans';
 import { formatDate, formatMonth } from '../../i18n';
 import { useApp } from '../../state/AppProvider';
 import { Amount, AppText, BigAmount, Card, Empty, IconButton, Screen, SectionTitle, StackBar, type IconName } from '../../ui/components';
+import { GoalProgress, goalAdvice, goalStatusColor } from '../../ui/goals';
 import { OccurrenceRow } from '../../ui/OccurrenceRow';
 import { ACCOUNT_ICONS, TransactionRow } from '../../ui/pickers';
 import { space } from '../../ui/theme';
@@ -44,6 +46,10 @@ export default function Dashboard() {
   const loansSummary = useMemo(
     () => summarizeLoans(loanStates(app.loans, app.loanRepayments, today)),
     [app.loans, app.loanRepayments, today],
+  );
+  const activeGoals = useMemo(
+    () => goalStates(app.goals, app.goalContributions, today).filter((s) => !s.goal.archived),
+    [app.goals, app.goalContributions, today],
   );
 
   return (
@@ -136,6 +142,37 @@ export default function Dashboard() {
             </AppText>
           ) : null}
         </Card>
+      ) : null}
+
+      {activeGoals.length ? (
+        <>
+          <SectionTitle action={t.common.seeAll} onAction={() => router.push('/goals')}>
+            {t.goals.title}
+          </SectionTitle>
+          <Card style={{ gap: space.md }}>
+            {activeGoals.slice(0, 2).map((s) => (
+              <View key={s.goal.id} style={{ gap: space.xs }}>
+                <View style={styles.between}>
+                  <AppText
+                    variant="bodyStrong"
+                    numberOfLines={1}
+                    style={{ flex: 1 }}
+                    onPress={() => router.push({ pathname: '/goal', params: { id: s.goal.id } })}
+                  >
+                    {s.goal.name}
+                  </AppText>
+                  <AppText variant="caption" muted>
+                    {money.format(s.saved, s.goal.currency, { bare: true })} / {money.format(s.goal.targetAmount, s.goal.currency)}
+                  </AppText>
+                </View>
+                <GoalProgress saved={s.saved} remaining={s.remaining} height={6} />
+                <AppText variant="caption" color={goalStatusColor(theme, s.status)} numberOfLines={1}>
+                  {goalAdvice(s, t, money, today)}
+                </AppText>
+              </View>
+            ))}
+          </Card>
+        </>
       ) : null}
 
       <SectionTitle action={t.common.seeAll} onAction={() => router.push('/recurring')}>
