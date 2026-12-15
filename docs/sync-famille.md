@@ -134,14 +134,16 @@ blob      = XChaCha20-Poly1305(K_enc, nonce aléatoire de 24 octets, JSON ci-des
 
 ### 5.1 Domaine et hébergement
 
-- Domaine stable **`sync.evolueoo.com`**. Il ne résout pas aujourd'hui : il faut un enregistrement DNS A vers l'IP du VPS, à faire par l'utilisateur.
-- **Nouveau** vhost Apache (`sync.evolueoo.com.conf` + `-le-ssl.conf` via certbot), en reverse proxy vers `127.0.0.1:<port>`.
+- Domaine stable **`sync.evolueoo.com`** (en ligne depuis le 15/12/2026 ; certificat Let's Encrypt renouvelé par `certbot.timer`).
+- Installation et mise à jour : `server/sync/deploy/install.sh` (copie le code par scp, pas de git pull ; idempotent).
+- **Nouveau** vhost Apache (`sync.evolueoo.com.conf` + `-le-ssl.conf` via certbot), en reverse proxy vers `127.0.0.1:8790`.
   - Aucun vhost existant n'est modifié.
   - `apache2ctl configtest` avant tout reload.
 - Service :
   - Python 3, bibliothèque standard seulement (`http.server` + `sqlite3`), comme `server/download-counter.py` : rien à installer sur le VPS ;
-  - lancé dans un conteneur Docker (Docker 29 présent) ou en unité systemd, utilisateur dédié ;
-  - stockage dans un fichier SQLite (WAL) sur un volume, par exemple `/var/lib/arivo-sync/sync.db`.
+  - unité systemd `arivo-sync.service` (durcie), utilisateur système `arivo-sync`, code dans `/opt/arivo-sync/` ;
+  - stockage dans un fichier SQLite (WAL) : `/var/lib/arivo-sync/sync.db`.
+  - Logs : `journalctl -u arivo-sync`.
 - Code : `server/sync/arivo_sync.py`. Tests : `python3 -m unittest discover -s server/sync`.
 - Écoute sur `127.0.0.1:8790` par défaut.
 - Variables d'environnement :
@@ -282,9 +284,11 @@ Plusieurs téléphones qui le font en même temps convergent : l'upsert conditio
 ### 7.3 Sauvegarde du VPS
 
 La base ne contient que du chiffré : on peut la copier hors du VPS sans exposer les données.
-- **Chaque nuit** : snapshot cohérent par l'API backup de sqlite3 en Python (le CLI sqlite3 n'est pas installé sur le VPS), puis envoi par `restic` (à installer) vers un stockage externe, par exemple un bucket B2/S3 ou une autre machine.
-  - Rétention : 7 sauvegardes quotidiennes et 4 hebdomadaires.
-  - Le mot de passe restic est hors du dépôt.
+- **Chaque nuit** (`arivo-sync-backup.timer`, 03:30 UTC) : `server/sync/deploy/backup.py` fait un snapshot cohérent par l'API backup de sqlite3 (le CLI sqlite3 n'est pas installé sur le VPS), le compresse et le chiffre avec gpg (AES256) dans `/var/backups/arivo-sync/{daily,weekly}`.
+  - Rétention : 7 sauvegardes quotidiennes et 4 hebdomadaires (copie du dimanche).
+  - La phrase de passe est sur le VPS seulement, dans `/etc/arivo-sync/backup.key` (root, 600) ; il faut en garder une copie hors du VPS.
+  - Restauration : `python3 /opt/arivo-sync/backup.py --restore <fichier.gpg> <sortie.db>` (refuse d'écrire sur la base en service).
+  - **Pas encore** de copie hors du VPS : le stockage externe (B2/S3, autre machine) reste à choisir.
 - **Test de restauration mensuel** : restaurer dans un conteneur jetable, puis vérifier `PRAGMA integrity_check` et le nombre d'enregistrements.
 - Une restauration ancienne n'est pas grave : au premier contact, les téléphones repoussent ce qui manque (hlc plus récents).
 
@@ -309,7 +313,7 @@ La base ne contient que du chiffré : on peut la copier hors du VPS sans exposer
 | 2 | Domaine sync pur | HLC ; sérialisation ligne ↔ enregistrement (FK en uid) ; LWW ; plan d'application ordonné ; règles §3.3 (résurrection, double paiement, schéma plus récent) ; vitest | 2–3 j | Le cœur : cas tordus à couvrir par les tests |
 | 3 | Crypto | `@noble/ciphers`, `@scure/bip39`, dérivations, chiffrement et déchiffrement, QR payload ; vecteurs de test | 1 j | Performance sous Hermes sur un vieux téléphone (à mesurer : 10 000 enregistrements) |
 | 4 | Serveur | `server/sync/` : API §5.3, SQLite, rate-limit, quotas ; tests unittest | 2 j | — |
-| 5 | Infra VPS | DNS (par l'utilisateur), nouveau vhost + certbot, conteneur ou systemd, sauvegarde restic + test de restauration | 1 j | Ne toucher à aucun vhost existant ; configtest avant reload |
+| 5 | Infra VPS (fait) | DNS (par l'utilisateur), nouveau vhost + certbot, unité systemd, sauvegarde chiffrée locale + test de restauration ; copie externe à venir | 1 j | Ne toucher à aucun vhost existant ; configtest avant reload |
 | 6 | Moteur client | push/pull, curseur, reprises, déclencheurs NetInfo et premier plan, rechargement de l'AppProvider ; tests avec un faux serveur | 2 j | Batterie et données : pas de synchro en arrière-plan quand l'app est fermée en V1 |
 | 7 | UI Synchro famille | créer une famille, mots + vérification, ajouter un téléphone (QR), rejoindre (scan ou code), liste et révocation des appareils, état « synchronisé il y a… », bandeau de conflit ; i18n fr/en | 3 j | `expo-camera` : nouveau build natif et permission caméra |
 | 8 | Reprise | détection du changement d'epoch, re-création de la famille, repush complet ; récupération par les mots ; effacer/restaurer en mode famille | 1 j | Effacement propagé par erreur (§2.3) : couvrir par les tests |
