@@ -2,6 +2,106 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 export const DATABASE_NAME = 'arivo.db';
 
+/** Tables whose rows travel between the phones of a family, uid-keyed. */
+const SYNCED_TABLES_V12 = [
+  'accounts',
+  'transactions',
+  'recurrings',
+  'occurrence_records',
+  'loans',
+  'loan_repayments',
+  'goals',
+  'goal_contributions',
+  'credits',
+  'invoices',
+];
+
+/** Settings shared by the family; the others (PIN, theme, language…) stay on the phone. */
+const SHARED_SETTINGS_V12 = ['currency', 'ratesSource', 'excludeSavings', 'reserveGoals', 'lowBudgetThreshold'];
+
+/** A random UUID v4 (SQLite has no uuid function). */
+const UUID_SQL = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-'
+  || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`;
+
+/**
+ * Next clock of this phone, "<ms 13 digits>-<counter 4 digits>-<node>" (src/domain/sync/hlc.ts):
+ * the wall clock if it is ahead of the last clock seen, else the last one plus one.
+ */
+const NEXT_HLC_SQL = `(SELECT CASE
+    WHEN now_ms > last_ms THEN printf('%013d-0000-%s', now_ms, node)
+    WHEN last_c >= 9999 THEN printf('%013d-0000-%s', last_ms + 1, node)
+    ELSE printf('%013d-%04d-%s', last_ms, last_c + 1, node) END
+  FROM (SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS now_ms,
+    CAST(substr(hlc, 1, 13) AS INTEGER) AS last_ms, CAST(substr(hlc, 15, 4) AS INTEGER) AS last_c, node
+    FROM sync_state WHERE id = 1))`;
+
+const TRACKING_SQL = '(SELECT enabled = 1 AND applying = 0 FROM sync_state WHERE id = 1)';
+
+/** Ticks the clock and notes the change of (tbl, uid). Frozen with v12. */
+function noteChange(tbl: string, uid: string, deleted: 0 | 1) {
+  return `
+    UPDATE sync_state SET hlc = ${NEXT_HLC_SQL} WHERE id = 1;
+    INSERT INTO sync_rows (tbl, uid, hlc, dirty, deleted) VALUES ('${tbl}', ${uid}, (SELECT hlc FROM sync_state WHERE id = 1), 1, ${deleted})
+      ON CONFLICT (tbl, uid) DO UPDATE SET hlc = excluded.hlc, dirty = 1, deleted = excluded.deleted;`;
+}
+
+function v12(): string {
+  const tables = SYNCED_TABLES_V12.map(
+    (t) => `
+  ALTER TABLE ${t} ADD COLUMN uid TEXT;
+  UPDATE ${t} SET uid = ${UUID_SQL};
+  CREATE UNIQUE INDEX ${t}_uid ON ${t}(uid);
+  -- Rows inserted by the app get their uid here; the UPDATE notes the insert below.
+  CREATE TRIGGER ${t}_uid AFTER INSERT ON ${t} WHEN NEW.uid IS NULL BEGIN
+    UPDATE ${t} SET uid = ${UUID_SQL} WHERE rowid = NEW.rowid;
+  END;
+  CREATE TRIGGER ${t}_sync_insert AFTER INSERT ON ${t} WHEN NEW.uid IS NOT NULL AND ${TRACKING_SQL} BEGIN${noteChange(t, 'NEW.uid', 0)}
+  END;
+  CREATE TRIGGER ${t}_sync_update AFTER UPDATE ON ${t} WHEN NEW.uid IS NOT NULL AND ${TRACKING_SQL} BEGIN${noteChange(t, 'NEW.uid', 0)}
+  END;
+  CREATE TRIGGER ${t}_sync_delete AFTER DELETE ON ${t} WHEN OLD.uid IS NOT NULL AND ${TRACKING_SQL} BEGIN${noteChange(t, 'OLD.uid', 1)}
+  END;`,
+  );
+  const shared = SHARED_SETTINGS_V12.map((k) => `'${k}'`).join(', ');
+  return `
+  -- enabled: this phone is in a family. applying: a remote change is being written (not noted).
+  -- node: random suffix of this phone's clock, so two phones never share a clock value.
+  CREATE TABLE sync_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    applying INTEGER NOT NULL DEFAULT 0,
+    family_id TEXT,
+    device_id TEXT,
+    server_url TEXT,
+    server_epoch TEXT,
+    cursor INTEGER NOT NULL DEFAULT 0,
+    node TEXT NOT NULL,
+    hlc TEXT NOT NULL DEFAULT '0000000000000-0000-'
+  );
+  INSERT INTO sync_state (id, node) VALUES (1, lower(hex(randomblob(4))));
+
+  -- Last known version of every synced row; deleted = tombstone, dirty = still to push.
+  CREATE TABLE sync_rows (
+    tbl TEXT NOT NULL,
+    uid TEXT NOT NULL,
+    hlc TEXT NOT NULL,
+    dirty INTEGER NOT NULL DEFAULT 1,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tbl, uid)
+  ) WITHOUT ROWID;
+  CREATE INDEX sync_rows_dirty ON sync_rows(dirty) WHERE dirty = 1;
+  ${tables.join('\n')}
+
+  -- Settings are keyed by name: the key is their uid.
+  CREATE TRIGGER settings_sync_insert AFTER INSERT ON settings WHEN NEW.key IN (${shared}) AND ${TRACKING_SQL} BEGIN${noteChange('settings', 'NEW.key', 0)}
+  END;
+  CREATE TRIGGER settings_sync_update AFTER UPDATE ON settings WHEN NEW.key IN (${shared}) AND ${TRACKING_SQL} BEGIN${noteChange('settings', 'NEW.key', 0)}
+  END;
+  CREATE TRIGGER settings_sync_delete AFTER DELETE ON settings WHEN OLD.key IN (${shared}) AND ${TRACKING_SQL} BEGIN${noteChange('settings', 'OLD.key', 1)}
+  END;
+  `;
+}
+
 /**
  * Each entry migrates the schema from version i to i+1 (stored in PRAGMA user_version).
  * Never edit a shipped entry: add a new one.
@@ -296,6 +396,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE credits ADD COLUMN prepayment_penalty REAL
     CHECK (prepayment_penalty IS NULL OR (prepayment_penalty >= 0 AND prepayment_penalty <= 100));
   `,
+  // v12: family sync (docs/sync-famille.md). Every synced row gets a global uid (the integer
+  // id stays local to the phone); triggers note each change in sync_rows with a hybrid logical
+  // clock, only while sync is enabled and not while a remote change is being applied.
+  v12(),
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

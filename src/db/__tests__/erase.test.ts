@@ -41,9 +41,20 @@ describe('eraseAllData', () => {
 
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[])
       .map((r) => r.name)
-      .filter((n) => !/rate|exchange/.test(n));
+      .filter((n) => !/rate|exchange|sync_state/.test(n));
     expect(tables).toEqual(expect.arrayContaining(['goals', 'goal_contributions', 'credits']));
     for (const name of tables) expect(raw.prepare(`SELECT COUNT(*) AS n FROM ${name}`).get(), name).toEqual({ n: 0 });
     expect(raw.prepare('SELECT COUNT(*) AS n FROM exchange_rates').get()).toEqual({ n: 1 });
+  });
+
+  it('leaves the family first, so nothing is noted for the other phones', async () => {
+    const { raw, db } = await memoryDb();
+    await insertAccount(db, { name: 'Principal', type: 'bank', color: '#000', currency: 'MGA', initialBalance: 0 });
+    raw.exec("UPDATE sync_state SET enabled = 1, family_id = 'f', cursor = 42");
+
+    await eraseAllData(db);
+
+    expect(raw.prepare('SELECT enabled, family_id, cursor FROM sync_state').get()).toEqual({ enabled: 0, family_id: null, cursor: 0 });
+    expect(raw.prepare('SELECT COUNT(*) AS n FROM sync_rows').get()).toEqual({ n: 0 });
   });
 });

@@ -15,23 +15,27 @@ import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, Transa
  * v8: savings goals and their contributions.
  * v9: bank credits (fixed monthly payment, optional link to their recurring).
  * v10: credits have an optional early repayment penalty (percent).
+ * v11: rows carry their global uid (family sync); older files get new ones when restored.
  */
-export const BACKUP_VERSION = 10;
+export const BACKUP_VERSION = 11;
+
+/** A row with the global id shared by the phones of a family (backups only, absent before v11). */
+export type WithUid<T> = T & { uid?: string };
 
 export interface Backup {
   app: 'arivo';
   version: number;
   exportedAt: string;
-  accounts: Account[];
-  transactions: Transaction[];
-  recurrings: Recurring[];
-  records: OccurrenceRecord[];
-  loans: Loan[];
-  loanRepayments: LoanRepayment[];
-  goals: Goal[];
-  goalContributions: GoalContribution[];
-  credits: Credit[];
-  invoices: Invoice[];
+  accounts: WithUid<Account>[];
+  transactions: WithUid<Transaction>[];
+  recurrings: WithUid<Recurring>[];
+  records: WithUid<OccurrenceRecord>[];
+  loans: WithUid<Loan>[];
+  loanRepayments: WithUid<LoanRepayment>[];
+  goals: WithUid<Goal>[];
+  goalContributions: WithUid<GoalContribution>[];
+  credits: WithUid<Credit>[];
+  invoices: WithUid<Invoice>[];
   settings: Record<string, string>;
 }
 
@@ -92,6 +96,7 @@ export function transactionsToCSV(transactions: Transaction[], accounts: Account
 
 const isInt = (v: unknown): v is number => Number.isSafeInteger(v);
 const isStr = (v: unknown): v is string => typeof v === 'string';
+const UID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Validates a parsed backup file. Returns the backup or throws an Error whose
@@ -228,6 +233,14 @@ export function validateBackup(data: unknown): Backup {
     c.createdAt ??= '';
   }
   if (b.settings != null && typeof b.settings !== 'object') fail('invalid settings');
+  for (const rows of [b.accounts, b.transactions, b.recurrings, b.records, b.loans, b.loanRepayments, b.goals, b.goalContributions, b.credits, b.invoices]) {
+    const seen = new Set<string>();
+    for (const { uid } of rows as { uid?: unknown }[]) {
+      if (uid == null) continue;
+      if (!isStr(uid) || !UID.test(uid) || seen.has(uid)) return fail(`invalid uid ${String(uid)}`);
+      seen.add(uid);
+    }
+  }
   return { ...b, version: BACKUP_VERSION, settings: b.settings ?? {} };
 }
 

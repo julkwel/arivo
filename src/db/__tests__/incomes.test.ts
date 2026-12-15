@@ -118,7 +118,8 @@ describe('migration v8', () => {
     await migrate(adapter(raw));
 
     expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
-    expect(raw.prepare('SELECT * FROM recurrings ORDER BY id').all()).toEqual(before);
+    const after = (raw.prepare('SELECT * FROM recurrings ORDER BY id').all() as { uid?: string }[]).map(({ uid: _uid, ...r }) => r);
+    expect(after).toEqual(before);
     expect(raw.prepare('SELECT id, recurring_id, status, transaction_id FROM occurrence_records ORDER BY id').all()).toEqual([
       { id: 1, recurring_id: 3, status: 'paid', transaction_id: 1 },
       { id: 2, recurring_id: 7, status: 'paid', transaction_id: 2 },

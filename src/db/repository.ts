@@ -994,11 +994,25 @@ export async function saveBankRates(db: SQLiteDatabase, rates: BankRates): Promi
 /** Settings that must not travel in a backup file (the PIN stays on the device). */
 const LOCAL_ONLY_SETTINGS = ['pinHash', 'pinSalt', 'biometrics'];
 
+/** Backup arrays and their table: rows keep their global uid across a backup. */
+const UID_TABLES = [
+  ['accounts', 'accounts'],
+  ['transactions', 'transactions'],
+  ['recurrings', 'recurrings'],
+  ['records', 'occurrence_records'],
+  ['loans', 'loans'],
+  ['loanRepayments', 'loan_repayments'],
+  ['goals', 'goals'],
+  ['goalContributions', 'goal_contributions'],
+  ['credits', 'credits'],
+  ['invoices', 'invoices'],
+] as const;
+
 export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
   const s = await loadSnapshot(db);
   const settings = Object.fromEntries(Object.entries(s.settings).filter(([k]) => !LOCAL_ONLY_SETTINGS.includes(k)));
   const invoices = await db.getAllAsync<{ id: number; image: string; created_at: string }>('SELECT * FROM invoices ORDER BY id');
-  return {
+  const backup: Backup = {
     app: 'arivo',
     version: BACKUP_VERSION,
     exportedAt: now(),
@@ -1006,14 +1020,23 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
     invoices: invoices.map((i): Invoice => ({ id: i.id, image: i.image, createdAt: i.created_at })),
     settings,
   };
+  for (const [key, table] of UID_TABLES) {
+    const uids = new Map((await db.getAllAsync<{ id: number; uid: string }>(`SELECT id, uid FROM ${table}`)).map((r) => [r.id, r.uid]));
+    backup[key] = backup[key].map((row: { id: number }) => ({ ...row, uid: uids.get(row.id) })) as never;
+  }
+  return backup;
 }
 
 /**
  * Erases everything the user entered (accounts, operations, invoice photos, recurring payments,
  * loans, bank credits, savings goals, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
+ * The phone leaves its family first, so the deletions stay on this phone.
  */
 export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
+    await db.execAsync(
+      "UPDATE sync_state SET enabled = 0, applying = 0, family_id = NULL, device_id = NULL, server_url = NULL, server_epoch = NULL, cursor = 0; DELETE FROM sync_rows;",
+    );
     await db.execAsync(
       'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
     );
@@ -1163,6 +1186,12 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
     }
     for (const [key, value] of Object.entries(b.settings)) {
       if (!LOCAL_ONLY_SETTINGS.includes(key)) await setSetting(db, key, String(value));
+    }
+    // Rows got new uids when inserted: those of a v11+ file are put back.
+    for (const [key, table] of UID_TABLES) {
+      for (const row of b[key] as { id: number; uid?: string }[]) {
+        if (row.uid) await db.runAsync(`UPDATE ${table} SET uid = ? WHERE id = ?`, row.uid, row.id);
+      }
     }
   });
 }
