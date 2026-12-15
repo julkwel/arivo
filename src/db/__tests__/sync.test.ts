@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { validateBackup } from '../../domain/exchange';
+import { tick } from '../../domain/sync/hlc';
+import { SYNC_SCHEMA } from '../../domain/sync/records';
+import { SHARED_SETTINGS, SYNC_TABLES } from '../../domain/sync/tables';
 import { deleteLoan, deleteRecurring, exportBackup, insertAccount, insertLoan, insertRepayment, restoreBackup, setSetting } from '../repository';
 import { MIGRATIONS, migrate } from '../schema';
 import { adapter, memoryDb } from './sqlite';
@@ -217,5 +220,46 @@ describe('migration v12 (family sync)', () => {
     expect(count(raw, 'SELECT COUNT(DISTINCT hlc) AS n FROM sync_rows')).toBe(10000);
     console.log(`v12 triggers: 10 000 inserts in ${Math.round(off.ms)} ms (sync off), ${Math.round(ms)} ms (sync on)`);
     expect(ms).toBeLessThan(5000);
+  });
+
+  it('the sync table specs follow the SQLite schema', async () => {
+    const { raw } = await memoryDb();
+    expect(SYNC_SCHEMA).toBe(MIGRATIONS.length);
+    expect(SYNC_TABLES.map((s) => s.name).filter((n) => n !== 'settings').sort()).toEqual([...SYNCED].sort());
+    for (const spec of SYNC_TABLES.filter((s) => s.name !== 'settings')) {
+      const columns = (raw.prepare(`PRAGMA table_info(${spec.name})`).all() as { name: string }[]).map((c) => c.name);
+      const expected = [...spec.columns, ...spec.fks.map((f) => f.column)];
+      expect(columns.filter((c) => c !== 'id' && c !== 'uid').sort(), spec.name).toEqual(expected.sort());
+      const fks = (raw.prepare(`PRAGMA foreign_key_list(${spec.name})`).all() as { from: string; table: string; on_delete: string }[]).map((f) => [
+        f.from,
+        f.table,
+        f.on_delete,
+      ]);
+      const onDelete = { restrict: 'RESTRICT', cascade: 'CASCADE', setNull: 'SET NULL' };
+      expect(fks.sort(), spec.name).toEqual(spec.fks.map((f) => [f.column, f.table, onDelete[f.onDelete]]).sort());
+    }
+  });
+
+  it('notes exactly the settings the domain shares', async () => {
+    const { raw, db } = await memoryDb();
+    enable(raw);
+    for (const key of [...SHARED_SETTINGS, 'pinHash', 'pinSalt', 'biometrics', 'theme', 'language', 'notifications', 'onboarded']) {
+      await setSetting(db, key, '1');
+    }
+    expect(changes(raw).map((c) => c.uid).sort()).toEqual([...SHARED_SETTINGS].sort());
+  });
+
+  it('ticks the clock in SQL as the domain does', async () => {
+    const { raw } = await memoryDb();
+    enable(raw);
+    const node = (raw.prepare('SELECT node FROM sync_state').get() as { node: string }).node;
+    for (const last of ['9999999999990-0000-bbbbbbbb', '9999999999990-0123-bbbbbbbb', '9999999999990-9999-bbbbbbbb', '0000000000000-0000-']) {
+      raw.exec(`UPDATE sync_state SET hlc = '${last}'`);
+      raw.exec("INSERT INTO accounts (name, type, color, created_at) VALUES ('A', 'cash', '#000', '')");
+      const before = Date.now();
+      const sql = (raw.prepare('SELECT hlc FROM sync_state').get() as { hlc: string }).hlc;
+      if (last.startsWith('9')) expect(sql).toBe(tick(last, before, node));
+      else expect(Math.abs(Number(sql.slice(0, 13)) - before)).toBeLessThan(1000);
+    }
   });
 });
