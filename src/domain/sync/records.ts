@@ -5,7 +5,7 @@ import { isSyncTable, SHARED_SETTINGS, tableSpec, type SyncTable, type TableSpec
 export const SYNC_FORMAT = 1;
 
 /** Schema version of the rows this app writes: the number of migrations (src/db/schema.ts). */
-export const SYNC_SCHEMA = 12;
+export const SYNC_SCHEMA = 13;
 
 export type SqlValue = string | number | null;
 
@@ -28,6 +28,13 @@ export type UidOf = (table: SyncTable, id: number) => string | null;
 export type IdOf = (table: SyncTable, uid: string) => number | null;
 
 export const recordKey = (t: SyncTable, uid: string) => `${t}\u0000${uid}`;
+
+/**
+ * Fields a phone may leave out; the receiver then keeps its own value. The invoice of an
+ * operation travels only from phones syncing the photos (docs §4.4): the others never send
+ * it, so they do not unlink the photo kept on the phone that took it.
+ */
+export const OPTIONAL_FIELDS: Partial<Record<SyncTable, string[]>> = { transactions: ['invoice_uid'] };
 
 /** A local row (SQLite columns) as sent: its foreign keys become uids. */
 export function toWireRow(spec: TableSpec, local: Record<string, SqlValue>, uidOf: UidOf): WireRow {
@@ -110,6 +117,7 @@ export function parseRecord(data: unknown): SyncRecord {
     if (!isSqlValue(v)) fail(`value of ${k}`);
   }
   // A phone on an older schema lacks the newer columns: they keep their default or their value.
-  if ((r.schema as number) === SYNC_SCHEMA) for (const k of known) if (!(k in row)) fail(`missing ${k}`);
+  const optional = OPTIONAL_FIELDS[r.t] ?? [];
+  if ((r.schema as number) === SYNC_SCHEMA) for (const k of known) if (!(k in row) && !optional.includes(k)) fail(`missing ${k}`);
   return r as unknown as SyncRecord;
 }

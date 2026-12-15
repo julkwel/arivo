@@ -14,6 +14,7 @@ import {
   setSetting as saveSetting,
   type Snapshot,
 } from '../db/repository';
+import { serialized } from '../db/serial';
 import { bankRateTable, mergeRates, type BankRates } from '../domain/bank';
 import { accountBalances, inMainCurrency } from '../domain/balances';
 import { todayISO } from '../domain/dates';
@@ -27,6 +28,7 @@ import { rescheduleReminders } from '../services/notifications';
 import { downloadMcbRates, downloadRates, downloadRatesOn } from '../services/rates';
 import { darkTheme, lightTheme, type Theme } from '../ui/theme';
 import { parseSettings, serializeSetting, type SettingKey, type Settings } from './settings';
+import { useFamilySync, type FamilySync } from './useFamilySync';
 
 /** Formatting bound to the current language and main currency. */
 export interface MoneyFormat {
@@ -73,6 +75,8 @@ interface AppContextValue extends Snapshot {
   /** Changes the main currency; amounts set in it (low budget threshold) are converted. */
   setMainCurrency: (currency: Currency) => Promise<void>;
   reload: () => Promise<void>;
+  /** Family sync between phones (docs/sync-famille.md). */
+  sync: FamilySync;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -154,7 +158,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const [market, bank] = await Promise.allSettled([downloadRates(), downloadMcbRates()]);
     try {
       if (market.status === 'rejected') throw market.reason;
-      await saveRates(db, market.value);
+      await serialized(db, () => saveRates(db, market.value));
       setRates(market.value);
       setRatesStatus('idle');
     } catch (e) {
@@ -163,7 +167,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     try {
       if (bank.status === 'rejected') throw bank.reason;
-      await saveBankRates(db, bank.value);
+      await serialized(db, () => saveBankRates(db, bank.value));
       setMcb(bank.value);
       setMcbStatus('idle');
     } catch (e) {
@@ -181,7 +185,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!online || date > todayISO() || triedDays.current.has(date)) return;
       triedDays.current.add(date);
       try {
-        await saveRateDay(db, await downloadRatesOn(date));
+        const day = await downloadRatesOn(date);
+        await serialized(db, () => saveRateDay(db, day));
         setStoredHistory(await loadRateHistory(db));
       } catch (e) {
         console.warn(`[arivo] rates of ${date} not downloaded`, e);
@@ -207,20 +212,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void Promise.resolve().then(refreshRates);
   }, [online, rates, mcb, today, refreshRates]);
 
+  const sync = useFamilySync(db, online, reload, false);
+  const { schedule } = sync;
+
+  // Writes go one after the other, never inside a sync's transaction; the family gets them a few seconds later.
   const mutate = useCallback(
     async (write: (db: SQLiteDatabase) => Promise<unknown>) => {
-      await write(db);
+      await serialized(db, () => write(db));
       await reload();
+      schedule();
     },
-    [db, reload],
+    [db, reload, schedule],
   );
 
   const setSetting = useCallback(
     async <K extends SettingKey>(key: K, value: Settings[K]) => {
-      await saveSetting(db, key, serializeSetting(value));
+      await serialized(db, () => saveSetting(db, key, serializeSetting(value)));
       await reload();
+      schedule();
     },
-    [db, reload],
+    [db, reload, schedule],
   );
 
   const data = snapshot ?? EMPTY;
@@ -236,13 +247,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (currency: Currency) => {
       if (currency === currentCurrency) return;
       const threshold = makeFx(currency, conversionTable).convert(currentThreshold, currentCurrency);
-      await db.withTransactionAsync(async () => {
-        await saveSetting(db, 'currency', currency);
-        await saveSetting(db, 'lowBudgetThreshold', String(threshold));
-      });
+      await serialized(db, () =>
+        db.withTransactionAsync(async () => {
+          await saveSetting(db, 'currency', currency);
+          await saveSetting(db, 'lowBudgetThreshold', String(threshold));
+        }),
+      );
       await reload();
+      schedule();
     },
-    [db, reload, conversionTable, currentCurrency, currentThreshold],
+    [db, reload, schedule, conversionTable, currentCurrency, currentThreshold],
   );
   const lang = resolveLanguage(prefs.language);
   const t = dictionary(lang);
@@ -269,13 +283,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const due = dueTransfers(snapshot.recurrings, snapshot.records, snapshot.accounts, today, fx);
     if (!due.length) return;
     making.current = true;
-    makeDueTransfers(db, due)
+    serialized(db, () => makeDueTransfers(db, due))
       .then(reload)
+      .then(schedule)
       .catch((e) => console.warn('[arivo] recurring transfers not made', e))
       .finally(() => {
         making.current = false;
       });
-  }, [snapshot, rates, today, fx, db, reload]);
+  }, [snapshot, rates, today, fx, db, reload, schedule]);
 
   // Keep reminders in sync with recurrings, payments, language and the setting (debounced).
   // Transfers are made by themselves: no reminder. Incomes get one, to mark them received.
@@ -319,6 +334,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSetting,
         setMainCurrency,
         reload,
+        sync,
       },
     [
       data,
@@ -345,6 +361,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSetting,
       setMainCurrency,
       reload,
+      sync,
     ],
   );
 

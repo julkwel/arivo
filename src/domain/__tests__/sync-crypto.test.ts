@@ -22,7 +22,9 @@ const toHex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 /** Fixed inputs of the frozen vectors: a family created with these must decrypt forever. */
 const SEED = hex('000102030405060708090a0b0c0d0e0f');
 const NONCE = hex('404142434445464748494a4b4c4d4e4f5051525354555657');
-const RECORD = makeRecord('transactions', '6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b', '1765800000000-0000-ab12cd34', {
+// schema 12 written out: the plaintext of the vector must not follow later migrations.
+const RECORD = {
+  ...makeRecord('transactions', '6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b', '1765800000000-0000-ab12cd34', {
   type: 'expense',
   amount: 15000,
   fee: 0,
@@ -39,7 +41,9 @@ const RECORD = makeRecord('transactions', '6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b'
   to_account_uid: null,
   recurring_uid: null,
   invoice_uid: null,
-});
+  }),
+  schema: 12,
+};
 
 describe('sync crypto: primitives', () => {
   it('XChaCha20-Poly1305 matches the test vector of draft-irtf-cfrg-xchacha (A.3.1)', () => {

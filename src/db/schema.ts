@@ -400,6 +400,28 @@ export const MIGRATIONS: string[] = [
   // id stays local to the phone); triggers note each change in sync_rows with a hybrid logical
   // clock, only while sync is enabled and not while a remote change is being applied.
   v12(),
+  // v13: what the sync engine keeps between two pulls. sync_pending: received records waiting
+  // for a parent, or parent deletions waiting for the end of the pull (saved with the cursor,
+  // so a crash loses none). sync_conflicts: payments of this phone dropped because the same due
+  // date was paid on another one (banner, "keep anyway"). Status of the last sync in sync_state.
+  `
+  CREATE TABLE sync_pending (
+    tbl TEXT NOT NULL,
+    uid TEXT NOT NULL,
+    record TEXT NOT NULL,
+    PRIMARY KEY (tbl, uid)
+  ) WITHOUT ROWID;
+  CREATE TABLE sync_conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recurring_name TEXT NOT NULL,
+    due_date TEXT NOT NULL,
+    payment TEXT,
+    created_at TEXT NOT NULL
+  );
+  ALTER TABLE sync_state ADD COLUMN last_sync TEXT;
+  ALTER TABLE sync_state ADD COLUMN last_error TEXT;
+  ALTER TABLE sync_state ADD COLUMN blocked_schema INTEGER;
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

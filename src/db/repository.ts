@@ -1027,6 +1027,11 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
   return backup;
 }
 
+/** This phone leaves its family: nothing is noted any more, and what was waiting is forgotten. */
+export const LEAVE_FAMILY_SQL = `UPDATE sync_state SET enabled = 0, applying = 0, family_id = NULL, device_id = NULL, server_url = NULL,
+  server_epoch = NULL, cursor = 0, last_sync = NULL, last_error = NULL, blocked_schema = NULL;
+  DELETE FROM sync_rows; DELETE FROM sync_pending; DELETE FROM sync_conflicts;`;
+
 /**
  * Erases everything the user entered (accounts, operations, invoice photos, recurring payments,
  * loans, bank credits, savings goals, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
@@ -1034,9 +1039,7 @@ export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
  */
 export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
-    await db.execAsync(
-      "UPDATE sync_state SET enabled = 0, applying = 0, family_id = NULL, device_id = NULL, server_url = NULL, server_epoch = NULL, cursor = 0; DELETE FROM sync_rows;",
-    );
+    await db.execAsync(LEAVE_FAMILY_SQL);
     await db.execAsync(
       'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
     );
