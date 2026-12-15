@@ -1,0 +1,28 @@
+# Relay of the family sync (docs/sync-famille.md §5), installed by server/sync/deploy/install.sh.
+[Unit]
+Description=Arivo family sync relay
+After=network.target
+
+[Service]
+User=arivo-sync
+Group=arivo-sync
+ExecStart=/usr/bin/python3 -u /opt/arivo-sync/arivo_sync.py --host 127.0.0.1 --port 8790 --db /var/lib/arivo-sync/sync.db
+Environment=ARIVO_SYNC_ORIGINS=https://arivo.evolueoo.com
+Environment=ARIVO_SYNC_TRUST_PROXY=1
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/arivo-sync
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

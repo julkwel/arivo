@@ -1,0 +1,8 @@
+[Unit]
+Description=Arivo family sync: encrypted backup of the database
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/arivo-sync/backup.py
+Nice=10
+IOSchedulingClass=idle
