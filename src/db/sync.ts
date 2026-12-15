@@ -94,6 +94,27 @@ export async function enableSync(db: SQLiteDatabase, link: FamilyLink, { shareSe
   });
 }
 
+/** Whether this phone holds data of its own (joining then asks: merge or replace). */
+export async function hasFamilyData(db: SQLiteDatabase): Promise<boolean> {
+  for (const spec of SYNC_TABLES) {
+    if (spec.name === 'settings') continue;
+    if (await db.getFirstAsync(`SELECT 1 AS x FROM ${spec.name} LIMIT 1`)) return true;
+  }
+  return false;
+}
+
+/**
+ * Empties the shared tables before joining in "replace" mode; the phone's own settings stay.
+ * Only while out of a family: nothing is noted.
+ */
+export async function clearFamilyData(db: SQLiteDatabase) {
+  const state = await getSyncState(db);
+  if (state.enabled) throw new Error('still in a family');
+  await db.withTransactionAsync(async () => {
+    for (const spec of [...SYNC_TABLES].reverse()) if (spec.name !== 'settings') await db.execAsync(`DELETE FROM ${spec.name}`);
+  });
+}
+
 /** Leaves the family: the data stays on the phone, nothing is noted or sent any more. */
 export async function disableSync(db: SQLiteDatabase) {
   await db.withTransactionAsync(() => db.execAsync(LEAVE_FAMILY_SQL));

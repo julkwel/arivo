@@ -69,6 +69,14 @@
           "photosPermission": "Arivo lit l'image d'une facture choisie pour en créer les dépenses.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Arivo utilise l'appareil photo pour scanner vos factures et le QR code d'un autre téléphone de la famille.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "scheme": "arivo",

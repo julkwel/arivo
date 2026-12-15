@@ -196,6 +196,16 @@ export default function SettingsScreen() {
         />
       </Field>
 
+      <SectionTitle>{t.family.title}</SectionTitle>
+      <Card style={{ paddingVertical: space.xs, marginBottom: space.lg }}>
+        <ListRow
+          icon="people-outline"
+          label={t.family.title}
+          value={app.sync.state?.enabled ? t.family.on : t.family.off}
+          onPress={() => router.push('/family')}
+        />
+      </Card>
+
       <SectionTitle>{t.settings.security}</SectionTitle>
       <Card style={{ paddingVertical: space.xs }}>
         <ListRow

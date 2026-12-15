@@ -45,7 +45,7 @@ B64URL = re.compile(r'^[A-Za-z0-9_-]*$')
 MIN_BLOB = 40
 # Invoices photos travel in their own records (§4.4): 1 MB, the rest is far smaller.
 MAX_BLOB = 1024 * 1024
-MAX_LABEL = 256
+MAX_LABEL = 512
 MAX_BODY = 16 * 1024 * 1024
 PUSH_MAX = 200
 PULL_MAX = 500

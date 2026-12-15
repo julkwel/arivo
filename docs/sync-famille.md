@@ -245,8 +245,11 @@ auth_key  = HKDF(K_root, "auth")     -- envoyée au serveur pour rejoindre/recr�
 3. Téléphone B scanne le QR, appelle `/v1/join`, stocke le seed, puis fait un pull complet. Sa base locale doit être vide, sinon il demande : « fusionner mes données » (tout pousser) ou « remplacer » (effacer en local d'abord).
 4. **Scan** : il faut `expo-camera`, nouveau module natif.
    - Cela demande un nouveau build et la permission CAMERA, en usage ponctuel, acceptée par Play.
-   - Sur la PWA : `getUserMedia` + décodage JS, ou à défaut un code à coller.
-   - Génération du QR : bibliothèque pure JS dessinée avec `react-native-svg`, déjà présent.
+   - Sur la PWA, expo-camera scanne avec `BarcodeDetector` : Chrome Android l'a, Safari iPhone non.
+     - Sans scan, le texte du QR est affiché et peut se saisir sur l'autre téléphone.
+     - Les 12 mots restent toujours possibles.
+   - Génération du QR : `qrcode-generator` (pur JS), dessiné avec `react-native-svg`.
+5. Le nom de chaque appareil (par exemple « Android · Pixel 7 ») est chiffré avec la clé de la famille (`label`) : le serveur ne le lit pas.
 
 ### 6.4 Clé de récupération
 

@@ -57,6 +57,11 @@ function Navigator() {
           <Stack.Screen name="analytics" />
           <Stack.Screen name="recurring" />
           <Stack.Screen name="rates" />
+          <Stack.Screen name="family" />
+          <Stack.Screen name="family-create" options={modal} />
+          <Stack.Screen name="family-join" options={modal} />
+          <Stack.Screen name="family-invite" options={modal} />
+          <Stack.Screen name="family-words" options={modal} />
         </Stack>
       </OnboardingGate>
     </LockGate>

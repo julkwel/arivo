@@ -14,6 +14,7 @@ import { Amount, AppText, BigAmount, Card, Empty, IconButton, Screen, SectionTit
 import { GoalProgress, goalAdvice, goalStatusColor } from '../../ui/goals';
 import { OccurrenceRow } from '../../ui/OccurrenceRow';
 import { ACCOUNT_ICONS, TransactionRow } from '../../ui/pickers';
+import { SyncBanner } from '../../ui/SyncBanner';
 import { space } from '../../ui/theme';
 
 export default function Dashboard() {
@@ -81,7 +82,11 @@ export default function Dashboard() {
         </View>
       </View>
 
-      <View style={{ marginTop: space.xl, marginBottom: space.lg }}>
+      <View style={{ marginTop: space.lg }}>
+        <SyncBanner />
+      </View>
+
+      <View style={{ marginTop: space.sm, marginBottom: space.lg }}>
         <AppText variant="caption" muted>
           {t.dashboard.totalBalance}
           {prefs.excludeSavings && hasSavings ? ` · ${t.dashboard.savingsExcluded}` : ''}

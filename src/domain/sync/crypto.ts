@@ -48,7 +48,7 @@ export type WordsLanguage = 'fr' | 'en';
 const LISTS: Record<WordsLanguage, readonly string[]> = { fr: french, en: english };
 
 /** Lowercase, without accents: "Académie" and "academie" are the same word. */
-const plain = (w: string) => w.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const plain = (w: string) => w.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const PLAIN: Record<WordsLanguage, Map<string, string>> = {
   fr: new Map(french.map((w) => [plain(w), w])),
@@ -114,6 +114,32 @@ export function decryptRecord(keys: FamilyKeys, env: Envelope): SyncRecord {
   const record = parseRecord(JSON.parse(utf8ToString(plainText)));
   if (record.hlc !== env.hlc || recordKid(keys, record.t, record.uid) !== env.kid) throw new Error('record does not match its envelope');
   return record;
+}
+
+// Device names (the list of the family's phones): encrypted too, the server sees none.
+
+const LABEL_MAX = 60;
+
+export function sealLabel(keys: FamilyKeys, label: string, nonce: Uint8Array): string {
+  if (nonce.length !== NONCE_BYTES) throw new Error('invalid nonce');
+  const text = utf8ToBytes(Array.from(label).slice(0, LABEL_MAX).join(''));
+  const sealed = xchacha20poly1305(keys.enc, nonce, utf8ToBytes(`${keys.familyId}|label`)).encrypt(text);
+  const out = new Uint8Array(NONCE_BYTES + sealed.length);
+  out.set(nonce);
+  out.set(sealed, NONCE_BYTES);
+  return toBase64Url(out);
+}
+
+/** null if it is not a label of this family. */
+export function openLabel(keys: FamilyKeys, sealed: string | null): string | null {
+  const bytes = sealed ? fromBase64Url(sealed) : null;
+  if (!bytes || bytes.length < NONCE_BYTES + 16) return null;
+  try {
+    const aad = utf8ToBytes(`${keys.familyId}|label`);
+    return utf8ToString(xchacha20poly1305(keys.enc, bytes.subarray(0, NONCE_BYTES), aad).decrypt(bytes.subarray(NONCE_BYTES)));
+  } catch {
+    return null;
+  }
 }
 
 // Pairing QR (docs §6.3, §6.4)
