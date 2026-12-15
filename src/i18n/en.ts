@@ -463,6 +463,10 @@ export const en: Dictionary = {
     eraseConfirm:
       'Accounts, operations, invoice photos, recurring payments, loans, settings and PIN will be permanently erased from this device. Back up first if needed. Continue?',
     eraseAction: 'Erase everything',
+    restoreFamily:
+      "This phone is in a family. For the whole family: every phone's data becomes the backup's. Here only: this phone leaves the family, then the backup is restored on it alone.",
+    restoreForFamily: 'For the whole family',
+    restoreHereOnly: 'Here only',
     restoreDone: 'Backup restored.',
     restoreError: 'Invalid file or damaged backup.',
     shareUnavailable: 'Sharing is unavailable on this device.',

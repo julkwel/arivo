@@ -461,6 +461,10 @@ export const fr = {
     exportCsv: 'Exporter les opérations (CSV)',
     restore: 'Restaurer une sauvegarde',
     restoreConfirm: 'Toutes les données actuelles seront remplacées par la sauvegarde. Continuer ?',
+    restoreFamily:
+      'Ce téléphone est dans une famille. Remplacer pour toute la famille : les données de chaque téléphone deviennent celles de la sauvegarde. Ici seulement : ce téléphone quitte la famille, puis la sauvegarde est restaurée sur lui seul.',
+    restoreForFamily: 'Pour toute la famille',
+    restoreHereOnly: 'Ici seulement',
     restoreDone: 'Sauvegarde restaurée.',
     restoreError: 'Fichier invalide ou sauvegarde abîmée.',
     erase: 'Effacer toutes mes données',

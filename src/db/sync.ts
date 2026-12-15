@@ -94,6 +94,35 @@ export async function enableSync(db: SQLiteDatabase, link: FamilyLink, { shareSe
   });
 }
 
+/**
+ * The server was emptied or replaced (docs §7.2): this phone has a new access, starts again from
+ * cursor 0 and pushes everything it knows, each row with its own clock (deletions included), so
+ * phones recovering at the same time converge instead of overwriting each other.
+ */
+export async function resetForNewServer(db: SQLiteDatabase, deviceId: string, serverEpoch: string, nowMs = Date.now()) {
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE sync_rows SET dirty = 1');
+    let hlc: Hlc | null = null;
+    for (const spec of SYNC_TABLES) {
+      // Rows never noted (there should be none): they get a clock now.
+      const sql =
+        spec.name === 'settings'
+          ? `SELECT key AS uid FROM settings WHERE key IN (${SHARED_PLACEHOLDERS}) AND key NOT IN (SELECT uid FROM sync_rows WHERE tbl = 'settings')`
+          : `SELECT uid FROM ${spec.name} WHERE uid NOT IN (SELECT uid FROM sync_rows WHERE tbl = '${spec.name}')`;
+      const missing = await db.getAllAsync<{ uid: string }>(sql, ...(spec.name === 'settings' ? SHARED_KEYS : []));
+      for (const m of missing) {
+        hlc ??= await nextHlc(db, nowMs);
+        await db.runAsync('INSERT INTO sync_rows (tbl, uid, hlc, dirty, deleted) VALUES (?, ?, ?, 1, 0)', spec.name, m.uid, hlc);
+      }
+    }
+    await db.runAsync(
+      'UPDATE sync_state SET device_id = ?, server_epoch = ?, cursor = 0, last_error = NULL WHERE id = 1',
+      deviceId,
+      serverEpoch,
+    );
+  });
+}
+
 /** Whether this phone holds data of its own (joining then asks: merge or replace). */
 export async function hasFamilyData(db: SQLiteDatabase): Promise<boolean> {
   for (const spec of SYNC_TABLES) {

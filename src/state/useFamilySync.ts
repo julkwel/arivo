@@ -6,7 +6,8 @@ import { serialized } from '../db/serial';
 import { getSyncState, loadConflicts, setSyncStatus, type SyncConflict, type SyncState } from '../db/sync';
 import { deriveKeys } from '../domain/sync/crypto';
 import { createSyncApi, SyncApiError } from '../services/syncApi';
-import { EpochChangedError, runSync } from '../services/syncEngine';
+import { recoverOnNewServer } from '../services/family';
+import { EpochChangedError, needsRecovery, runSync, type SyncReport } from '../services/syncEngine';
 import { loadSyncSecrets } from '../services/syncSecrets';
 
 /** off: not in a family. update: a newer app wrote records this one cannot read. */
@@ -70,22 +71,35 @@ export function useFamilySync(db: SQLiteDatabase, online: boolean | null, reload
       setStatus('offline');
       return;
     }
-    const secrets = await loadSyncSecrets();
-    if (!secrets) {
-      await serialized(db, () => setSyncStatus(db, { lastError: 'no_key' }));
-      await refresh();
-      return;
-    }
-    setStatus('syncing');
-    try {
-      const report = await runSync({
+    const run = async (): Promise<SyncReport | null> => {
+      const secrets = await loadSyncSecrets();
+      if (!secrets) return null;
+      const current = await getSyncState(db);
+      return runSync({
         db,
-        api: createSyncApi(s.serverUrl, secrets.deviceToken),
+        api: createSyncApi(current.serverUrl!, secrets.deviceToken),
         keys: deriveKeys(secrets.seed),
         random: (n) => Crypto.getRandomBytes(n),
         lock: (write) => serialized(db, write),
         invoices,
       });
+    };
+    setStatus('syncing');
+    try {
+      let report: SyncReport | null;
+      try {
+        report = await run();
+      } catch (e) {
+        if (!needsRecovery(e)) throw e;
+        // Emptied or new server: the family is created again from here, then everything is pushed.
+        await recoverOnNewServer(db);
+        report = await run();
+      }
+      if (!report) {
+        await serialized(db, () => setSyncStatus(db, { lastError: 'no_key' }));
+        await refresh();
+        return;
+      }
       await serialized(db, () => setSyncStatus(db, { lastSync: new Date().toISOString(), lastError: null }));
       if (report.changed) await reload();
       setStatus(report.blocked ? 'update' : 'idle');

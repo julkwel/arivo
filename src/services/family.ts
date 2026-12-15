@@ -5,6 +5,7 @@ import { serialized } from '../db/serial';
 import { clearFamilyData, disableSync, enableSync, getSyncState } from '../db/sync';
 import { deriveKeys, NONCE_BYTES, openLabel, pairingPayload, SEED_BYTES, sealLabel, seedToWords, type Pairing, type WordsLanguage } from '../domain/sync/crypto';
 import { createSyncApi, DEFAULT_SYNC_SERVER, SyncApiError, type DeviceAccess, type DeviceInfo } from './syncApi';
+import { recoverFamily } from './syncEngine';
 import { deleteSyncSecrets, loadSyncSecrets, saveSyncSecrets } from './syncSecrets';
 
 /** Joining, creating and leaving a family (docs/sync-famille.md §6.3, §6.4), for the screens. */
@@ -68,6 +69,21 @@ export async function joinFamily(db: SQLiteDatabase, pairing: Pairing, mode: Joi
   if (mode === 'replace') await serialized(db, () => clearFamilyData(db));
   // A family re-created from this phone takes its settings too: nobody else has them any more.
   await enter(db, pairing.seed, serverUrl, access, recreated);
+}
+
+/** The server forgot this phone (emptied or replaced): the family is created again from here (§7.2). */
+export async function recoverOnNewServer(db: SQLiteDatabase) {
+  const [state, secrets] = await Promise.all([getSyncState(db), loadSyncSecrets()]);
+  if (!state.enabled || !state.serverUrl || !secrets) throw new SyncApiError(0, 'no_key');
+  const keys = deriveKeys(secrets.seed);
+  await recoverFamily({
+    db,
+    api: createSyncApi(state.serverUrl, null),
+    keys,
+    label: sealLabel(keys, deviceName(), Crypto.getRandomBytes(NONCE_BYTES)),
+    saveToken: (deviceToken) => saveSyncSecrets({ seed: secrets.seed, deviceToken }),
+    lock: (write) => serialized(db, write),
+  });
 }
 
 async function memberApi(db: SQLiteDatabase) {

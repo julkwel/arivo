@@ -5,6 +5,7 @@ import { amountToInput, currencySymbol, minorFactor, parseAmount } from '../../d
 import { eraseAllData } from '../../db/repository';
 import { formatDate } from '../../i18n';
 import { SharingUnavailableError, pickBackup, restoreBackup, saveBackup, shareBackup, shareCSV } from '../../services/backup';
+import { leaveFamily } from '../../services/family';
 import { requestNotificationPermission } from '../../services/notifications';
 import { authenticateBiometric, biometricsAvailable } from '../../services/security';
 import { useApp } from '../../state/AppProvider';
@@ -75,6 +76,39 @@ export default function SettingsScreen() {
     try {
       const backup = await pickBackup();
       if (!backup) return;
+      const done = () => alert(t.settings.restore, t.settings.restoreDone);
+      // In a family the restored content would replace the family's: the user chooses (docs §2.3).
+      if (app.sync.state?.enabled) {
+        alert(t.settings.restore, t.settings.restoreFamily, [
+          { text: t.common.cancel, style: 'cancel' },
+          {
+            text: t.settings.restoreForFamily,
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await mutate((d) => restoreBackup(d, backup));
+                done();
+              } catch (e) {
+                fail(e);
+              }
+            },
+          },
+          {
+            text: t.settings.restoreHereOnly,
+            onPress: async () => {
+              try {
+                await leaveFamily(db);
+                await mutate((d) => restoreBackup(d, backup));
+                await app.sync.refresh();
+                done();
+              } catch (e) {
+                fail(e);
+              }
+            },
+          },
+        ]);
+        return;
+      }
       alert(t.settings.restore, t.settings.restoreConfirm, [
         { text: t.common.cancel, style: 'cancel' },
         {
@@ -106,7 +140,10 @@ export default function SettingsScreen() {
         onPress: async () => {
           try {
             await removePin();
+            // Out of the family first: the erasing stays on this phone (docs §2.3).
+            if (app.sync.state?.enabled) await leaveFamily(db);
             await mutate(eraseAllData);
+            await app.sync.refresh();
             router.replace('/');
           } catch (e) {
             fail(e);

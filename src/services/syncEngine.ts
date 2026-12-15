@@ -1,9 +1,9 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { applyPlan, getSyncState, listDirty, loadPending, loadView, markPushed, readRecords, setSyncStatus } from '../db/sync';
+import { applyPlan, getSyncState, listDirty, loadPending, loadView, markPushed, readRecords, resetForNewServer, setSyncStatus } from '../db/sync';
 import { decryptRecord, encryptRecord, NONCE_BYTES, type Envelope, type FamilyKeys } from '../domain/sync/crypto';
 import { planBatch } from '../domain/sync/plan';
 import type { SyncRecord } from '../domain/sync/records';
-import type { SyncApi } from './syncApi';
+import { SyncApiError, type SyncApi } from './syncApi';
 
 /**
  * One sync of this phone with its family (docs/sync-famille.md §5.4): push what changed here,
@@ -49,6 +49,31 @@ export class EpochChangedError extends Error {
   constructor(readonly serverEpoch: string) {
     super('server epoch changed');
   }
+}
+
+/** The server lost this phone (emptied, replaced): the family is created again from here. Not for a revoked phone. */
+export const needsRecovery = (e: unknown) => e instanceof EpochChangedError || (e instanceof SyncApiError && e.code === 'unknown_device');
+
+export interface RecoveryDeps {
+  db: SQLiteDatabase;
+  /** API without a device token. */
+  api: SyncApi;
+  keys: FamilyKeys;
+  /** Encrypted name of this phone. */
+  label?: string;
+  /** Keeps the new device token (secure storage). */
+  saveToken: (deviceToken: string) => Promise<void>;
+  lock: <T>(write: () => Promise<T>) => Promise<T>;
+}
+
+/**
+ * Re-creates the family on an emptied server with the auth key (docs §7.2): same family id,
+ * a new access for this phone, then everything is pushed again at the next sync.
+ */
+export async function recoverFamily({ db, api, keys, label, saveToken, lock }: RecoveryDeps) {
+  const access = await api.createFamily(keys.familyId, keys.authKey, label);
+  await saveToken(access.deviceToken);
+  await lock(() => resetForNewServer(db, access.deviceId, access.serverEpoch));
 }
 
 export async function runSync(deps: EngineDeps): Promise<SyncReport> {

@@ -4,6 +4,9 @@ import { memoryDb } from '../../db/__tests__/sqlite';
 import {
   deleteAccount,
   deleteTransaction,
+  eraseAllData,
+  exportBackup,
+  restoreBackup,
   insertAccount,
   insertRecurring,
   insertTransaction,
@@ -14,18 +17,23 @@ import {
   type RecurringDraft,
 } from '../../db/repository';
 import { serialized } from '../../db/serial';
-import { enableSync, getSyncState, keepConflictPayment, loadConflicts } from '../../db/sync';
+import { disableSync, enableSync, getSyncState, keepConflictPayment, loadConflicts } from '../../db/sync';
 import { deriveKeys, encryptRecord } from '../../domain/sync/crypto';
 import { makeRecord, SYNC_SCHEMA } from '../../domain/sync/records';
 import type { TransactionDraft } from '../../domain/validation';
-import { EpochChangedError, runSync } from '../syncEngine';
+import { EpochChangedError, needsRecovery, recoverFamily, runSync } from '../syncEngine';
 import { FakeSyncServer } from './fakeSyncServer';
 
 const SEED = new Uint8Array(16).map((_, i) => i + 1);
 const KEYS = deriveKeys(SEED);
 const random = (n: number) => new Uint8Array(randomBytes(n));
 
-type Phone = Awaited<ReturnType<typeof memoryDb>> & { token: string; sync: (opts?: { pullBatch?: number }) => ReturnType<typeof runSync> };
+type Phone = Awaited<ReturnType<typeof memoryDb>> & {
+  token: string;
+  sync: (opts?: { pullBatch?: number }) => ReturnType<typeof runSync>;
+  /** A sync as the app runs it: an emptied server makes the phone re-create the family first. */
+  syncRecovering: () => ReturnType<typeof runSync>;
+};
 
 let clock = Date.UTC(2026, 11, 15, 8);
 const now = () => (clock += 1000);
@@ -40,18 +48,39 @@ async function phone(server: FakeSyncServer, how: 'create' | 'join'): Promise<Ph
     { shareSettings: how === 'create' },
     now(),
   );
-  const sync = (opts: { pullBatch?: number } = {}) =>
-    runSync({
-      db: p.db,
-      api: server.api(access.deviceToken),
-      keys: KEYS,
-      random,
-      lock: (w) => serialized(p.db, w),
-      invoices: false,
-      now,
-      ...opts,
-    });
-  return { ...p, token: access.deviceToken, sync };
+  const self: Phone = {
+    ...p,
+    token: access.deviceToken,
+    sync: (opts = {}) =>
+      runSync({
+        db: p.db,
+        api: server.api(self.token),
+        keys: KEYS,
+        random,
+        lock: (w) => serialized(p.db, w),
+        invoices: false,
+        now,
+        ...opts,
+      }),
+    syncRecovering: async () => {
+      try {
+        return await self.sync();
+      } catch (e) {
+        if (!needsRecovery(e)) throw e;
+        await recoverFamily({
+          db: p.db,
+          api: server.api(),
+          keys: KEYS,
+          saveToken: async (t) => {
+            self.token = t;
+          },
+          lock: (w) => serialized(p.db, w),
+        });
+        return self.sync();
+      }
+    },
+  };
+  return self;
 }
 
 const cash = { name: 'Cash', type: 'cash', color: '#000', currency: 'MGA', initialBalance: 1000 } as const;
@@ -286,4 +315,77 @@ describe('sync engine (two phones, one relay)', () => {
     expect(report.pushed).toBe(0);
     expect(server.calls).toBe(0);
   });
+
+  it('re-creates the family on an emptied server, and both phones converge again', async () => {
+    const server = new FakeSyncServer();
+    const A = await phone(server, 'create');
+    const acc = await insertAccount(A.db, cash);
+    const gone = await insertTransaction(A.db, expense(acc, 10));
+    await A.sync();
+    const B = await phone(server, 'join');
+    await B.sync();
+    await deleteTransaction(B.db, id(B, 'transactions', uidOf(A, 'transactions', gone))!);
+    await B.sync();
+    await A.sync();
+
+    server.wipe();
+    // Changes made while the server was empty, on both phones.
+    await insertTransaction(A.db, expense(acc, 20));
+    await insertTransaction(B.db, expense(id(B, 'accounts', uidOf(A, 'accounts', acc))!, 30));
+    await A.syncRecovering();
+    await B.syncRecovering();
+    await A.sync();
+
+    expect(shared(A)).toEqual(shared(B));
+    expect((await loadSnapshot(A.db)).transactions.map((t) => t.amount).sort()).toEqual([20, 30]);
+    expect(dirty(A) + dirty(B)).toBe(0);
+    // The deletion is on the new server too: a third phone does not get the operation back.
+    const C = await phone(server, 'join');
+    await C.sync();
+    expect(shared(C)).toEqual(shared(A));
+    expect((await getSyncState(A.db)).serverEpoch).toBe(server.epoch);
+  });
+
+  it('erases on this phone only: the family keeps its data', async () => {
+    const server = new FakeSyncServer();
+    const A = await phone(server, 'create');
+    await insertAccount(A.db, cash);
+    await A.sync();
+    const B = await phone(server, 'join');
+    await B.sync();
+
+    await eraseAllData(B.db);
+    expect((await B.sync()).pushed).toBe(0);
+    await A.sync();
+    expect((await loadSnapshot(A.db)).accounts).toHaveLength(1);
+    expect((await loadSnapshot(B.db)).accounts).toHaveLength(0);
+  });
+
+  it('restores a backup for the whole family, or here only', async () => {
+    const server = new FakeSyncServer();
+    const A = await phone(server, 'create');
+    const acc = await insertAccount(A.db, cash);
+    await A.sync();
+    const B = await phone(server, 'join');
+    await B.sync();
+    const backup = await exportBackup(A.db);
+
+    // Later changes, then the backup comes back for everyone.
+    await updateAccount(A.db, acc, { ...cash, name: 'Renamed' });
+    await insertAccount(A.db, { ...cash, name: 'Extra' });
+    await A.sync();
+    await B.sync();
+    await restoreBackup(A.db, backup);
+    await A.sync();
+    await B.sync();
+    expect(shared(B)).toEqual(shared(A));
+    expect((await loadSnapshot(B.db)).accounts.map((a) => a.name)).toEqual(['Cash']);
+
+    // Here only: B leaves first, nothing goes to the family.
+    await disableSync(B.db);
+    await restoreBackup(B.db, { ...backup, accounts: [] });
+    await A.sync();
+    expect((await loadSnapshot(A.db)).accounts.map((a) => a.name)).toEqual(['Cash']);
+  });
 });
+

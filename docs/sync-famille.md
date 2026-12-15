@@ -316,6 +316,10 @@ La base ne contient que du chiffré : on peut la copier hors du VPS sans exposer
 | 9 | Factures | blobs séparés, option dans les réglages, plafond | 1 j | Volume de données mobiles |
 | 10 | Recette multi-appareils | 2 émulateurs Android + PWA ; hors ligne croisé, horloge décalée, double paiement, serveur vidé, restauration VPS | 2 j | — |
 
+**Avancement (décembre 2026)** : étapes 1 à 4 et 6 à 8 codées sur main, non poussées ; l'étape 5 attend le feu vert ; les étapes 9 et 10 restent à faire.
+- Migration v13 (étape 6) : `sync_pending`, `sync_conflicts`, et l'état de la dernière synchro dans `sync_state`.
+- Reprise (étape 8) : sur un serveur vidé, chaque ligne repart avec son propre hlc, pas un hlc neuf. Ainsi, deux téléphones qui reprennent en même temps ne s'écrasent pas.
+
 **Total : environ 16 à 18 jours.** Une première version utile (étapes 1 à 8, sans les factures) prend environ 13 jours. Le versionCode monte à l'étape 7 (nouveau module natif).
 
 ## 9. Décisions à valider par l'utilisateur
