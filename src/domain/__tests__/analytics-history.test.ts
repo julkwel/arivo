@@ -121,23 +121,23 @@ describe('history', () => {
 
 describe('exchange', () => {
   const labels = {
-    header: ['ID', 'Date', 'Type', 'Montant', 'Frais', 'Reçu', 'Devise', 'Compte', 'Vers', 'Catégorie', 'Note'],
+    header: ['ID', 'Date', 'Type', 'Montant', 'Frais', 'Reçu', 'Devise', 'Compte', 'Vers', 'Catégorie', 'Note', 'Projet'],
     type: { income: 'Revenu', expense: 'Dépense', transfer: 'Transfert' },
     category: (k: string) => (k === 'food' ? 'Alimentation' : k),
   };
 
   it('exports CSV with translated labels and escaping', () => {
     const lines = transactionsToCSV(txs, [bank, cash], labels, 'en').trim().split('\n');
-    expect(lines[0]).toBe('ID,Date,Type,Montant,Frais,Reçu,Devise,Compte,Vers,Catégorie,Note');
+    expect(lines[0]).toBe('ID,Date,Type,Montant,Frais,Reçu,Devise,Compte,Vers,Catégorie,Note,Projet');
     expect(lines).toHaveLength(6);
-    expect(lines[2]).toBe(`${txs[1].id},2026-11-15,Dépense,20000,0,,MGA,Banque,,Alimentation,Marché Analakely`);
+    expect(lines[2]).toBe(`${txs[1].id},2026-11-15,Dépense,20000,0,,MGA,Banque,,Alimentation,Marché Analakely,`);
     expect(lines[5]).toContain('"Cash, poche"');
   });
 
   it('uses spreadsheet conventions of the language', () => {
     const euros = account({ name: 'Euros', currency: 'EUR' });
     const csv = transactionsToCSV([tx({ type: 'expense', amount: 1250, accountId: euros.id, note: 'a;b' })], [euros], labels, 'fr');
-    expect(csv.split('\n')[1]).toContain(';Dépense;12,50;0,00;;EUR;Euros;;;"a;b"');
+    expect(csv.split('\n')[1]).toContain(';Dépense;12,50;0,00;;EUR;Euros;;;"a;b";');
   });
 
   it('validates backups', () => {

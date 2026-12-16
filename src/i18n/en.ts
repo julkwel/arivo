@@ -837,6 +837,6 @@ export const en: Dictionary = {
   exports: {
     backupFile: 'arivo-backup',
     csvFile: 'arivo-transactions',
-    csvHeader: ['ID', 'Date', 'Type', 'Amount', 'Fee', 'Amount received', 'Currency', 'Account', 'Destination account', 'Category', 'Note'],
+    csvHeader: ['ID', 'Date', 'Type', 'Amount', 'Fee', 'Amount received', 'Currency', 'Account', 'Destination account', 'Category', 'Note', 'Project'],
   },
 };

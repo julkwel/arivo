@@ -842,7 +842,7 @@ export const fr = {
   exports: {
     backupFile: 'arivo-sauvegarde',
     csvFile: 'arivo-operations',
-    csvHeader: ['ID', 'Date', 'Type', 'Montant', 'Frais', 'Montant reçu', 'Devise', 'Compte', 'Compte destination', 'Catégorie', 'Note'],
+    csvHeader: ['ID', 'Date', 'Type', 'Montant', 'Frais', 'Montant reçu', 'Devise', 'Compte', 'Compte destination', 'Catégorie', 'Note', 'Projet'],
   },
 };
 

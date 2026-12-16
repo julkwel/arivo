@@ -2,6 +2,7 @@ import { isValidISODate } from './dates';
 import type { Credit } from './credit';
 import type { Goal, GoalContribution } from './goals';
 import type { Loan, LoanRepayment } from './loans';
+import type { Project } from './projects';
 import { CURRENCY_INFO, DEFAULT_CURRENCY, isCurrency, type NumberLocale } from './money';
 import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, TransactionType } from './types';
 
@@ -16,8 +17,9 @@ import type { Account, Invoice, OccurrenceRecord, Recurring, Transaction, Transa
  * v9: bank credits (fixed monthly payment, optional link to their recurring).
  * v10: credits have an optional early repayment penalty (percent).
  * v11: rows carry their global uid (family sync); older files get new ones when restored.
+ * v12: projects; expenses may carry the project they belong to.
  */
-export const BACKUP_VERSION = 11;
+export const BACKUP_VERSION = 12;
 
 /** A row with the global id shared by the phones of a family (backups only, absent before v11). */
 export type WithUid<T> = T & { uid?: string };
@@ -36,11 +38,12 @@ export interface Backup {
   goalContributions: WithUid<GoalContribution>[];
   credits: WithUid<Credit>[];
   invoices: WithUid<Invoice>[];
+  projects: WithUid<Project>[];
   settings: Record<string, string>;
 }
 
 export interface CSVLabels {
-  /** Column titles: id, date, type, amount, fee, received amount, currency, account, destination, category, note. */
+  /** Column titles: id, date, type, amount, fee, received amount, currency, account, destination, category, note, project. */
   header: string[];
   type: Record<TransactionType, string>;
   category: (key: string) => string;
@@ -63,9 +66,16 @@ function csvCell(value: string | number, separator: string): string {
 }
 
 /** CSV of transactions, oldest first, with amounts in each account's currency. */
-export function transactionsToCSV(transactions: Transaction[], accounts: Account[], labels: CSVLabels, locale: NumberLocale): string {
+export function transactionsToCSV(
+  transactions: Transaction[],
+  accounts: Account[],
+  labels: CSVLabels,
+  locale: NumberLocale,
+  projects: Project[] = [],
+): string {
   const { separator, decimal } = CSV_FORMAT[locale];
   const byId = new Map(accounts.map((a) => [a.id, a]));
+  const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const amount = (minor: number, account: Account | undefined) => {
     const decimals = CURRENCY_INFO[account?.currency ?? DEFAULT_CURRENCY].decimals;
     return (minor / 10 ** decimals).toFixed(decimals).replace('.', decimal);
@@ -87,6 +97,7 @@ export function transactionsToCSV(transactions: Transaction[], accounts: Account
         to?.name ?? '',
         tx.category ? labels.category(tx.category) : '',
         tx.note,
+        tx.projectId != null ? (projectName.get(tx.projectId) ?? '') : '',
       ]
         .map((v) => csvCell(v, separator))
         .join(separator);
@@ -129,6 +140,21 @@ export function validateBackup(data: unknown): Backup {
     i.createdAt ??= '';
     invoiceIds.add(i.id);
   }
+  // Files before v12 have no projects.
+  b.projects ??= [];
+  if (!Array.isArray(b.projects)) fail('invalid projects');
+  const projectIds = new Set<number>();
+  for (const p of b.projects) {
+    if (!isInt(p.id) || !isStr(p.name) || !isCurrency(p.currency) || !isValidISODate(p.startDate)) fail('invalid project');
+    p.endDate ??= null;
+    p.budget ??= null;
+    if (p.endDate != null && (!isValidISODate(p.endDate) || p.endDate < p.startDate)) fail(`invalid project ${p.id}`);
+    if (p.budget != null && (!isInt(p.budget) || p.budget <= 0)) fail(`invalid project ${p.id}`);
+    p.note ??= '';
+    p.archived = !!p.archived;
+    p.createdAt ??= '';
+    projectIds.add(p.id);
+  }
   for (const tx of b.transactions) {
     if (!isInt(tx.id) || !isInt(tx.amount) || tx.amount < 0 || !isInt(tx.fee)) fail(`invalid transaction ${tx.id}`);
     if (tx.toAmount != null && (!isInt(tx.toAmount) || tx.toAmount <= 0)) fail(`invalid transaction ${tx.id}`);
@@ -144,6 +170,10 @@ export function validateBackup(data: unknown): Backup {
     tx.rateDate ??= null;
     tx.invoiceId ??= null;
     if (tx.invoiceId != null && !invoiceIds.has(tx.invoiceId)) fail(`transaction ${tx.id}: unknown invoice`);
+    tx.projectId ??= null;
+    if (tx.projectId != null && !projectIds.has(tx.projectId)) fail(`transaction ${tx.id}: unknown project`);
+    // Only expenses belong to a project.
+    if (tx.type !== 'expense') tx.projectId = null;
     if (
       tx.originalCurrency != null &&
       (!isCurrency(tx.originalCurrency) ||
@@ -233,7 +263,7 @@ export function validateBackup(data: unknown): Backup {
     c.createdAt ??= '';
   }
   if (b.settings != null && typeof b.settings !== 'object') fail('invalid settings');
-  for (const rows of [b.accounts, b.transactions, b.recurrings, b.records, b.loans, b.loanRepayments, b.goals, b.goalContributions, b.credits, b.invoices]) {
+  for (const rows of [b.accounts, b.transactions, b.recurrings, b.records, b.loans, b.loanRepayments, b.goals, b.goalContributions, b.credits, b.invoices, b.projects]) {
     const seen = new Set<string>();
     for (const { uid } of rows as { uid?: unknown }[]) {
       if (uid == null) continue;

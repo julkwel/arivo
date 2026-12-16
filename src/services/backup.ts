@@ -51,7 +51,7 @@ export async function saveBackup(db: SQLiteDatabase, fileName: string): Promise<
 /** CSV with translated column titles, types and categories; `fileName` is translated too. */
 export async function shareCSV(snapshot: Snapshot, fileName: string, labels: CSVLabels, locale: NumberLocale): Promise<void> {
   // The BOM makes Excel read the file as UTF-8 (accents in labels and notes).
-  const csv = '\uFEFF' + transactionsToCSV(snapshot.transactions, snapshot.accounts, labels, locale);
+  const csv = '\uFEFF' + transactionsToCSV(snapshot.transactions, snapshot.accounts, labels, locale, snapshot.projects);
   await shareText(exportFileName(fileName, todayISO(), 'csv'), csv, 'text/csv', 'public.comma-separated-values-text');
 }
 

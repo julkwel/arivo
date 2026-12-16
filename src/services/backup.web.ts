@@ -33,7 +33,7 @@ export async function saveBackup(db: SQLiteDatabase, fileName: string): Promise<
 }
 
 export async function shareCSV(snapshot: Snapshot, fileName: string, labels: CSVLabels, locale: NumberLocale): Promise<void> {
-  const csv = '﻿' + transactionsToCSV(snapshot.transactions, snapshot.accounts, labels, locale);
+  const csv = '﻿' + transactionsToCSV(snapshot.transactions, snapshot.accounts, labels, locale, snapshot.projects);
   download(exportFileName(fileName, todayISO(), 'csv'), csv, 'text/csv');
 }
 

@@ -188,7 +188,7 @@ describe('migration v12 (family sync)', () => {
     await insertAccount(db, { name: 'Cash', type: 'cash', color: '#000', currency: 'MGA', initialBalance: 0 });
     const backup = validateBackup(JSON.parse(JSON.stringify(await exportBackup(db))));
     const uid = (raw.prepare('SELECT uid FROM accounts').get() as { uid: string }).uid;
-    expect(backup.version).toBe(11);
+    expect(backup.version).toBe(12);
     expect(backup.accounts[0].uid).toBe(uid);
 
     const other = await memoryDb();

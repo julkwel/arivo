@@ -1095,6 +1095,7 @@ const UID_TABLES = [
   ['goalContributions', 'goal_contributions'],
   ['credits', 'credits'],
   ['invoices', 'invoices'],
+  ['projects', 'projects'],
 ] as const;
 
 export async function exportBackup(db: SQLiteDatabase): Promise<Backup> {
@@ -1122,7 +1123,7 @@ export const LEAVE_FAMILY_SQL = `UPDATE sync_state SET enabled = 0, applying = 0
   DELETE FROM sync_rows; DELETE FROM sync_pending; DELETE FROM sync_conflicts;`;
 
 /**
- * Erases everything the user entered (accounts, operations, invoice photos, recurring payments,
+ * Erases everything the user entered (accounts, operations, projects, invoice photos, recurring payments,
  * loans, bank credits, savings goals, settings), atomically. Keeps the downloaded exchange rates: public data, not the user's.
  * The phone leaves its family first, so the deletions stay on this phone.
  */
@@ -1130,7 +1131,7 @@ export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(LEAVE_FAMILY_SQL);
     await db.execAsync(
-      'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
+      'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM projects; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans; DELETE FROM settings;',
     );
   });
 }
@@ -1139,8 +1140,22 @@ export async function eraseAllData(db: SQLiteDatabase): Promise<void> {
 export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
+      'DELETE FROM credits; DELETE FROM occurrence_records; DELETE FROM transactions; DELETE FROM projects; DELETE FROM invoices; DELETE FROM recurrings; DELETE FROM goal_contributions; DELETE FROM goals; DELETE FROM accounts; DELETE FROM loan_repayments; DELETE FROM loans;',
     );
+    for (const p of b.projects) {
+      await db.runAsync(
+        'INSERT INTO projects (id, name, start_date, end_date, budget, currency, note, archived, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        p.id,
+        p.name,
+        p.startDate,
+        p.endDate,
+        p.budget,
+        p.currency,
+        p.note,
+        p.archived ? 1 : 0,
+        p.createdAt,
+      );
+    }
     for (const i of b.invoices) {
       await db.runAsync('INSERT INTO invoices (id, image, created_at) VALUES (?, ?, ?)', i.id, i.image, i.createdAt);
     }
@@ -1236,8 +1251,8 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
     for (const t of b.transactions) {
       await db.runAsync(
         `INSERT INTO transactions (id, type, amount, fee, to_amount, account_id, to_account_id, category, note, date,
-         created_at, recurring_id, original_currency, original_amount, rate, rate_date, invoice_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         created_at, recurring_id, original_currency, original_amount, rate, rate_date, invoice_id, project_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         t.id,
         t.type,
         t.amount,
@@ -1255,6 +1270,7 @@ export async function restoreBackup(db: SQLiteDatabase, b: Backup): Promise<void
         t.rate,
         t.rateDate,
         t.invoiceId ?? null,
+        t.projectId ?? null,
       );
     }
     for (const c of b.credits) {

@@ -2,18 +2,22 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { accountBalances } from '../../domain/balances';
+import { transactionsToCSV, validateBackup } from '../../domain/exchange';
 import type { ProjectDraft } from '../../domain/projects';
 import type { TransactionDraft } from '../../domain/validation';
 import {
   deleteAccount,
   AccountInUseError,
   deleteProject,
+  eraseAllData,
+  exportBackup,
   insertAccount,
   insertProject,
   insertProjectExpenses,
   insertScannedExpenses,
   insertTransaction,
   loadSnapshot,
+  restoreBackup,
   setProjectArchived,
   updateProject,
   updateTransaction,
@@ -151,6 +155,64 @@ describe('projects in the database', () => {
       { tbl: 'projects', deleted: 1 },
       { tbl: 'transactions', deleted: 0 },
     ]);
+  });
+});
+
+describe('projects in backups', () => {
+  it('round-trips projects and the project of each expense, with their uid', async () => {
+    const { raw, db, cash, project } = await setup();
+    await updateProject(db, project, { ...HOUSE, endDate: '2027-06-30' });
+    await insertTransaction(db, expense(cash, 200_000, project));
+    await insertTransaction(db, expense(cash, 5_000, null));
+    const backup = validateBackup(JSON.parse(JSON.stringify(await exportBackup(db))));
+    expect(backup.version).toBe(12);
+    const uid = (raw.prepare('SELECT uid FROM projects').get() as { uid: string }).uid;
+    expect(backup.projects[0].uid).toBe(uid);
+
+    const other = await memoryDb();
+    await restoreBackup(other.db, backup);
+    const [a, b] = [await loadSnapshot(db), await loadSnapshot(other.db)];
+    expect(b.projects).toEqual(a.projects);
+    expect(b.transactions).toEqual(a.transactions);
+    expect(other.raw.prepare('SELECT uid FROM projects').get()).toEqual({ uid });
+    expect(other.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('restores a v11 file without projects, and checks the links', async () => {
+    const { db, cash, project } = await setup();
+    await insertTransaction(db, expense(cash, 200_000, project));
+    const backup = JSON.parse(JSON.stringify(await exportBackup(db)));
+    expect(() => validateBackup({ ...backup, projects: [] })).toThrow(/unknown project/);
+    expect(() => validateBackup({ ...backup, projects: [{ ...backup.projects[0], endDate: '2025-01-01' }] })).toThrow(/invalid project/);
+    expect(() => validateBackup({ ...backup, projects: [{ ...backup.projects[0], budget: -1 }] })).toThrow(/invalid project/);
+    // A project on an income is dropped, not refused.
+    const income = validateBackup({ ...backup, transactions: [{ ...backup.transactions[0], type: 'income' }] });
+    expect(income.transactions[0].projectId).toBeNull();
+
+    const { projects: _p, ...v11 } = { ...backup, version: 11 };
+    for (const t of v11.transactions) delete t.projectId;
+    await restoreBackup(db, validateBackup(v11));
+    const s = await loadSnapshot(db);
+    expect(s.projects).toEqual([]);
+    expect(s.transactions.map((t) => [t.amount, t.projectId])).toEqual([[200_000, null]]);
+  });
+
+  it('erases projects with everything else', async () => {
+    const { db, cash, project } = await setup();
+    await insertTransaction(db, expense(cash, 1, project));
+    await eraseAllData(db);
+    expect((await loadSnapshot(db)).projects).toEqual([]);
+  });
+
+  it('names the project in the CSV export', async () => {
+    const { db, cash, project } = await setup();
+    await insertTransaction(db, expense(cash, 200_000, project, { note: 'Ciment' }));
+    await insertTransaction(db, expense(cash, 5_000, null, { date: '2026-03-02' }));
+    const s = await loadSnapshot(db);
+    const labels = { header: Array(12).fill('h'), type: { income: 'In', expense: 'Out', transfer: 'Tr' }, category: (k: string) => k };
+    const lines = transactionsToCSV(s.transactions, s.accounts, labels, 'en', s.projects).trim().split('\n');
+    expect(lines[1].endsWith(',Ciment,Maison')).toBe(true);
+    expect(lines[2].endsWith(',')).toBe(true);
   });
 });
 
