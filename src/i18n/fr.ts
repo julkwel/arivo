@@ -775,7 +775,7 @@ export const fr = {
     never: 'Pas encore synchronisé',
     syncing: 'Synchronisation…',
     offline: 'Hors ligne : la synchro reprendra au retour du réseau.',
-    updateNeeded: 'Mettez à jour Arivo pour recevoir les modifications de la famille. Les vôtres continuent de partir.',
+    updateNeeded: "Un téléphone de la famille a une version plus récente d'Arivo. Mettez à jour l'app pour recevoir les modifications de la famille. Les vôtres continuent de partir.",
     errors: {
       network: 'Serveur injoignable. Nouvel essai plus tard.',
       revoked: 'Ce téléphone a été retiré de la famille. Quittez-la, puis rejoignez-la à nouveau si besoin.',

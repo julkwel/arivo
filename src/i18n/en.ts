@@ -772,7 +772,7 @@ export const en: Dictionary = {
     never: 'Not synced yet',
     syncing: 'Syncing…',
     offline: 'Offline: sync resumes when the network is back.',
-    updateNeeded: "Update Arivo to receive the family's changes. Yours are still sent.",
+    updateNeeded: "A phone of the family has a newer version of Arivo. Update the app to receive the family's changes. Yours are still sent.",
     errors: {
       network: 'Server unreachable. Retrying later.',
       revoked: 'This phone was removed from the family. Leave it, then join again if needed.',

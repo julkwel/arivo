@@ -3,22 +3,26 @@ import { describe, expect, it } from 'vitest';
 import { memoryDb } from '../../db/__tests__/sqlite';
 import {
   deleteAccount,
+  deleteProject,
   deleteTransaction,
   eraseAllData,
   exportBackup,
   restoreBackup,
   insertAccount,
+  insertProject,
   insertRecurring,
   insertTransaction,
   loadSnapshot,
   payOccurrence,
   setSetting,
   updateAccount,
+  updateProject,
   type RecurringDraft,
 } from '../../db/repository';
 import { serialized } from '../../db/serial';
 import { disableSync, enableSync, getSyncState, keepConflictPayment, loadConflicts } from '../../db/sync';
-import { deriveKeys, encryptRecord } from '../../domain/sync/crypto';
+import { decryptRecord, deriveKeys, encryptRecord } from '../../domain/sync/crypto';
+import type { ProjectDraft } from '../../domain/projects';
 import { makeRecord, SYNC_SCHEMA } from '../../domain/sync/records';
 import type { TransactionDraft } from '../../domain/validation';
 import { EpochChangedError, needsRecovery, recoverFamily, runSync } from '../syncEngine';
@@ -84,7 +88,7 @@ async function phone(server: FakeSyncServer, how: 'create' | 'join'): Promise<Ph
 }
 
 const cash = { name: 'Cash', type: 'cash', color: '#000', currency: 'MGA', initialBalance: 1000 } as const;
-const expense = (accountId: number, amount: number): TransactionDraft => ({
+const expense = (accountId: number, amount: number, projectId: number | null = null): TransactionDraft => ({
   type: 'expense',
   amount,
   fee: 0,
@@ -99,7 +103,9 @@ const expense = (accountId: number, amount: number): TransactionDraft => ({
   originalAmount: null,
   rate: null,
   rateDate: null,
+  projectId,
 });
+const HOUSE: ProjectDraft = { name: 'Maison', startDate: '2026-01-01', endDate: null, budget: 50_000_000, currency: 'MGA', note: '', archived: false };
 const RENT: Omit<RecurringDraft, 'accountId'> = {
   kind: 'expense',
   name: 'Loyer',
@@ -118,7 +124,7 @@ const RENT: Omit<RecurringDraft, 'accountId'> = {
 
 /** What the family shares, keyed by uid: two converged phones give the same. */
 function shared(p: Phone) {
-  const tables = ['accounts', 'transactions', 'recurrings', 'occurrence_records', 'loans', 'loan_repayments', 'goals', 'goal_contributions', 'credits'];
+  const tables = ['accounts', 'projects', 'transactions', 'recurrings', 'occurrence_records', 'loans', 'loan_repayments', 'goals', 'goal_contributions', 'credits'];
   const out: Record<string, unknown> = {};
   for (const t of tables) {
     const rows = p.raw.prepare(`SELECT * FROM ${t} ORDER BY uid`).all() as Record<string, unknown>[];
@@ -126,7 +132,7 @@ function shared(p: Phone) {
     out[t] = rows.map(({ id: _id, ...r }) => {
       for (const k of Object.keys(r)) {
         if (!k.endsWith('_id') || r[k] == null) continue;
-        const parent = { account_id: 'accounts', to_account_id: 'accounts', recurring_id: 'recurrings', transaction_id: 'transactions', loan_id: 'loans', goal_id: 'goals', invoice_id: 'invoices' }[k]!;
+        const parent = { account_id: 'accounts', to_account_id: 'accounts', recurring_id: 'recurrings', transaction_id: 'transactions', loan_id: 'loans', goal_id: 'goals', invoice_id: 'invoices', project_id: 'projects' }[k]!;
         r[k] = (p.raw.prepare(`SELECT uid FROM ${parent} WHERE id = ?`).get(r[k] as number) as { uid: string }).uid;
       }
       return r;
@@ -344,6 +350,110 @@ describe('sync engine (two phones, one relay)', () => {
     await C.sync();
     expect(shared(C)).toEqual(shared(A));
     expect((await getSyncState(A.db)).serverEpoch).toBe(server.epoch);
+  });
+
+  it('brings projects and their expenses to the other phone, and their edits back', async () => {
+    const server = new FakeSyncServer();
+    const A = await phone(server, 'create');
+    const acc = await insertAccount(A.db, cash);
+    const house = await insertProject(A.db, HOUSE);
+    await insertTransaction(A.db, expense(acc, 200, house));
+    await A.sync();
+    const B = await phone(server, 'join');
+    await B.sync();
+    expect(shared(B)).toEqual(shared(A));
+    const b = await loadSnapshot(B.db);
+    expect(b.projects.map((p) => p.name)).toEqual(['Maison']);
+    expect(b.transactions[0].projectId).toBe(b.projects[0].id);
+
+    // B renames the project and adds an expense; A sees both.
+    await updateProject(B.db, b.projects[0].id, { ...HOUSE, name: 'Maison Ivato', endDate: '2027-06-30' });
+    await insertTransaction(B.db, expense(id(B, 'accounts', uidOf(A, 'accounts', acc))!, 300, b.projects[0].id));
+    await B.sync();
+    await A.sync();
+    expect(shared(A)).toEqual(shared(B));
+    const a = await loadSnapshot(A.db);
+    expect(a.projects[0]).toMatchObject({ name: 'Maison Ivato', endDate: '2027-06-30' });
+    expect(a.transactions.filter((t) => t.projectId === house).map((t) => t.amount).sort()).toEqual([200, 300]);
+
+    // The records of this version carry schema 14: a phone still on 13 holds them back (blocked, "update").
+    const stored = [...server.records.values()].flatMap((m) => [...m.values()]).map((env) => decryptRecord(KEYS, env));
+    expect(stored.filter((r) => r.t === 'projects').map((r) => r.schema)).toEqual([SYNC_SCHEMA]);
+    expect(SYNC_SCHEMA).toBe(14);
+
+    // Deleted with its expenses on A: gone on B too, money back on the account.
+    await deleteProject(A.db, house, { withExpenses: true });
+    await A.sync();
+    await B.sync();
+    expect(shared(B)).toEqual(shared(A));
+    expect((await loadSnapshot(B.db)).transactions).toEqual([]);
+  });
+
+  it('keeps an expense added offline to a project deleted on the other phone, without project', async () => {
+    const server = new FakeSyncServer();
+    const A = await phone(server, 'create');
+    const acc = await insertAccount(A.db, cash);
+    const house = await insertProject(A.db, HOUSE);
+    await insertTransaction(A.db, expense(acc, 200, house));
+    await A.sync();
+    const B = await phone(server, 'join');
+    await B.sync();
+    const houseB = id(B, 'projects', uidOf(A, 'projects', house))!;
+
+    // A deletes the project (keeping its expenses) while B, offline, spends on it.
+    await deleteProject(A.db, house, { withExpenses: false });
+    await insertTransaction(B.db, expense(id(B, 'accounts', uidOf(A, 'accounts', acc))!, 50, houseB));
+    await A.sync();
+    await B.sync();
+    await A.sync();
+    expect(shared(A)).toEqual(shared(B));
+    // The project does not come back; no money is lost.
+    for (const p of [A, B]) {
+      const s = await loadSnapshot(p.db);
+      expect(s.projects).toEqual([]);
+      expect(s.transactions.map((t) => [t.amount, t.projectId]).sort()).toEqual([
+        [200, null],
+        [50, null],
+      ]);
+    }
+    // A third phone gets the same.
+    const C = await phone(server, 'join');
+    await C.sync();
+    expect(shared(C)).toEqual(shared(A));
+  });
+
+  it('keeps the project of an expense edited by a phone still on schema 13', async () => {
+    const server = new FakeSyncServer();
+    const A = await phone(server, 'create');
+    const acc = await insertAccount(A.db, cash);
+    const house = await insertProject(A.db, HOUSE);
+    const tx = await insertTransaction(A.db, expense(acc, 200, house));
+    await A.sync();
+    // An older phone knows no project: its version of the operation has no project_uid.
+    const accUid = uidOf(A, 'accounts', acc);
+    const old = makeRecord('transactions', uidOf(A, 'transactions', tx), '1900000000000-0000-cccccccc', {
+      type: 'expense', amount: 250, fee: 0, to_amount: null, category: 'food', note: 'edited', date: '2026-12-15', created_at: '',
+      original_currency: null, original_amount: null, rate: null, rate_date: null,
+      account_uid: accUid, to_account_uid: null, recurring_uid: null,
+    });
+    await server.api(A.token).push([encryptRecord(KEYS, { ...old, schema: 13 }, random(24))]);
+    const report = await A.sync();
+    expect(report.blocked).toBeNull();
+    expect((await loadSnapshot(A.db)).transactions[0]).toMatchObject({ amount: 250, note: 'edited', projectId: house });
+  });
+
+  it('re-sends the projects after a server reset', async () => {
+    const server = new FakeSyncServer();
+    const A = await phone(server, 'create');
+    const acc = await insertAccount(A.db, cash);
+    await insertTransaction(A.db, expense(acc, 200, await insertProject(A.db, HOUSE)));
+    await A.sync();
+    server.wipe();
+    await A.syncRecovering();
+    const C = await phone(server, 'join');
+    await C.sync();
+    expect(shared(C)).toEqual(shared(A));
+    expect((await loadSnapshot(C.db)).projects).toHaveLength(1);
   });
 
   it('erases on this phone only: the family keeps its data', async () => {
