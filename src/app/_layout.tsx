@@ -46,10 +46,13 @@ function Navigator() {
           <Stack.Screen name="goal-form" options={modal} />
           <Stack.Screen name="contribution" options={modal} />
           <Stack.Screen name="credit-form" options={modal} />
+          <Stack.Screen name="project-form" options={modal} />
           <Stack.Screen name="loans" />
           <Stack.Screen name="loan" />
           <Stack.Screen name="goals" />
           <Stack.Screen name="goal" />
+          <Stack.Screen name="projects" />
+          <Stack.Screen name="project" />
           <Stack.Screen name="credits" />
           <Stack.Screen name="credit" />
           <Stack.Screen name="credit-simulator" />

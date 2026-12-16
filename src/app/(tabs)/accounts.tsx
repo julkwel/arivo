@@ -6,6 +6,7 @@ import { totalBalance } from '../../domain/balances';
 import { creditState } from '../../domain/credit';
 import { goalStates, reservedTotal } from '../../domain/goals';
 import { loanStates, summarizeLoans } from '../../domain/loans';
+import { projectStates } from '../../domain/projects';
 import type { Account } from '../../domain/types';
 import { useApp } from '../../state/AppProvider';
 import { Amount, AppText, BigAmount, Card, Empty, IconBadge, IconButton, Screen, SectionTitle } from '../../ui/components';
@@ -13,7 +14,7 @@ import { ACCOUNT_ICONS } from '../../ui/pickers';
 import { space } from '../../ui/theme';
 
 export default function Accounts() {
-  const { t, theme, accounts, balances, prefs, transactions, fx, loans, loanRepayments, goals, goalContributions, credits, today } = useApp();
+  const { t, theme, accounts, balances, prefs, transactions, fx, loans, loanRepayments, goals, goalContributions, credits, projects, today } = useApp();
   const router = useRouter();
   const [showArchived, setShowArchived] = useState(false);
   const active = accounts.filter((a) => !a.archived);
@@ -23,6 +24,8 @@ export default function Accounts() {
   const creditsLeft = credits.reduce((s, c) => s + creditState(c, today).remaining, 0);
   const activeGoals = goals.filter((g) => !g.archived).length;
   const reserved = reservedTotal(goalStates(goals, goalContributions, today));
+  const ongoing = projectStates(projects, transactions, accounts, today, fx).filter((s) => !s.project.archived);
+  const ongoingSpent = ongoing.reduce((sum, s) => sum + fx.convert(s.spent, s.project.currency), 0);
 
   const row = (a: Account) => {
     const balance = balances.get(a.id) ?? 0;
@@ -111,6 +114,20 @@ export default function Accounts() {
             </AppText>
           </View>
           {activeGoals ? <Amount value={reserved} currency="MGA" /> : null}
+          <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
+        </View>
+      </Card>
+      <SectionTitle>{t.projects.entry}</SectionTitle>
+      <Card onPress={() => router.push('/projects')}>
+        <View style={styles.row}>
+          <IconBadge icon="hammer-outline" color={theme.transfer} size={44} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="bodyStrong">{t.projects.entry}</AppText>
+            <AppText variant="caption" muted>
+              {ongoing.length ? `${t.projects.count(ongoing.length)} · ${t.projects.spent.toLowerCase()}` : t.projects.new}
+            </AppText>
+          </View>
+          {ongoing.length ? <Amount value={ongoingSpent} /> : null}
           <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
         </View>
       </Card>
