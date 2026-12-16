@@ -80,6 +80,9 @@ describe('projectState', () => {
     expect(s.projected).toBe(Math.round((4_000_000 * 365) / 183));
     // 183 days ≈ 6 months.
     expect(s.monthlyAverage).toBe(Math.round(4_000_000 / (183 / 30.4375)));
+    // No projection during the first month: one purchase is not a pace.
+    expect(projectState(house, [spend(4_000_000, '2026-01-02')], [mga], '2026-01-29', fx).projected).toBeNull();
+    expect(projectState(house, [spend(4_000_000, '2026-01-02')], [mga], '2026-01-30', fx).projected).not.toBeNull();
   });
 
   it('works without budget nor end date', () => {

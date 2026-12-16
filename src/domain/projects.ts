@@ -67,7 +67,7 @@ export interface ProjectState {
   timeProgress: number | null;
   /** spent per month gone (at least one month). */
   monthlyAverage: number;
-  /** Spent at the end date if the pace goes on: only with a budget, an end date, while in progress. */
+  /** Spent at the end date if the pace goes on: only with a budget, an end date, in progress for a month at least. */
   projected: number | null;
   status: ProjectStatus;
   count: number;
@@ -86,6 +86,8 @@ export function amountInProject(tx: Transaction, project: Project, accountCurren
   if (accountCurrency === project.currency) return tx.amount;
   return fx.convert(tx.amount, accountCurrency, project.currency);
 }
+
+const MIN_DAYS_TO_PROJECT = 30;
 
 const isProjectExpense = (tx: Transaction, projectId: number) => tx.type === 'expense' && tx.projectId === projectId;
 
@@ -130,7 +132,9 @@ export function projectState(project: Project, transactions: Transaction[], acco
     daysLate,
     timeProgress: daysTotal == null ? null : daysElapsed / daysTotal,
     monthlyAverage: Math.round(spent / Math.max(1, daysElapsed / DAYS_PER_MONTH)),
-    projected: budget != null && daysTotal != null && inProgress && daysElapsed > 0 ? Math.round((spent * daysTotal) / daysElapsed) : null,
+    // Before a month, one purchase would make the pace (and the projection) meaningless.
+    projected:
+      budget != null && daysTotal != null && inProgress && daysElapsed >= MIN_DAYS_TO_PROJECT ? Math.round((spent * daysTotal) / daysElapsed) : null,
     status,
     count: expenses.length,
     firstDate: expenses.length ? expenses[expenses.length - 1].date : null,
