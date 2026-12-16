@@ -6,6 +6,8 @@ export interface HistoryFilters {
   type: TransactionType | 'all';
   accountId: number | null;
   category: string | null;
+  /** Expenses of one project. */
+  projectId: number | null;
   from: ISODate | null;
   to: ISODate | null;
 }
@@ -15,6 +17,7 @@ export const EMPTY_FILTERS: HistoryFilters = {
   type: 'all',
   accountId: null,
   category: null,
+  projectId: null,
   from: null,
   to: null,
 };
@@ -38,6 +41,7 @@ export function filterTransactions(
       return false;
     }
     if (filters.category && tx.category !== filters.category) return false;
+    if (filters.projectId != null && tx.projectId !== filters.projectId) return false;
     if (filters.from && tx.date < filters.from) return false;
     if (filters.to && tx.date > filters.to) return false;
     if (!q) return true;

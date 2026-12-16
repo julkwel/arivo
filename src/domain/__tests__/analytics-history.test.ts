@@ -111,6 +111,12 @@ describe('history', () => {
     ).toHaveLength(1);
   });
 
+  it('filters the expenses of a project', () => {
+    const list = [tx({ type: 'expense', amount: 1, accountId: cash.id, projectId: 3 }), tx({ type: 'expense', amount: 2, accountId: cash.id })];
+    expect(filterTransactions(list, { ...EMPTY_FILTERS, projectId: 3 }).map((x) => x.amount)).toEqual([1]);
+    expect(filterTransactions(list, EMPTY_FILTERS)).toHaveLength(2);
+  });
+
   it('groups by month, newest first, with totals', () => {
     const groups = groupByMonth(txs);
     expect(groups.map((g) => g.month)).toEqual(['2026-12', '2026-11']);

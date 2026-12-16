@@ -299,8 +299,9 @@ export function TransactionRow({
   onLongPress?: () => void;
   accountId?: number | null;
 }) {
-  const { theme, t, lang, accounts, money } = useApp();
+  const { theme, t, lang, accounts, projects, money } = useApp();
   const account = (id: number | null) => accounts.find((a) => a.id === id);
+  const project = tx.projectId != null ? projects.find((p) => p.id === tx.projectId) : undefined;
   const name = (id: number | null) => account(id)?.name ?? '—';
   const from = account(tx.accountId);
   const to = account(tx.toAccountId);
@@ -324,7 +325,7 @@ export function TransactionRow({
     const cat = findCategory(tx.category, tx.type);
     icon = cat.icon as IconName;
     title = tx.note || t.categories[cat.key];
-    subtitle = `${tx.note ? t.categories[cat.key] + ' · ' : ''}${name(tx.accountId)}`;
+    subtitle = `${tx.note ? t.categories[cat.key] + ' · ' : ''}${name(tx.accountId)}${project ? ` · ${project.name}` : ''}`;
   }
   const sign = tx.type === 'income' || side === 'in' ? '+' : tx.type === 'expense' || side === 'out' ? '-' : '';
   // Received side: the amount credited, in the destination currency, without the fee.

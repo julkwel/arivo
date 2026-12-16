@@ -16,7 +16,7 @@ import { radius, space } from '../../ui/theme';
 type Period = 'all' | 'month' | 'last' | '3m';
 
 export default function History() {
-  const { theme, t, lang, today, transactions, mainTransactions, accounts, money } = useApp();
+  const { theme, t, lang, today, transactions, mainTransactions, accounts, projects, money } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ accountId?: string }>();
@@ -47,12 +47,14 @@ export default function History() {
   };
 
   const accountName = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
+  const projectName = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
   const labelOf = (tx: Transaction) =>
     [
       tx.category ? t.categories[tx.category] : '',
       accountName.get(tx.accountId),
       tx.toAccountId ? accountName.get(tx.toAccountId) : '',
       t.types[tx.type],
+      tx.projectId != null ? projectName.get(tx.projectId) : '',
     ].join(' ');
 
   const groups = useMemo(
@@ -65,9 +67,9 @@ export default function History() {
       }));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [transactions, mainTransactions, filters, t, accountName],
+    [transactions, mainTransactions, filters, t, accountName, projectName],
   );
-  const active = filters.type !== 'all' || filters.accountId != null || filters.category != null || period !== 'all';
+  const active = filters.type !== 'all' || filters.accountId != null || filters.category != null || filters.projectId != null || period !== 'all';
   const categories =
     filters.type === 'income'
       ? INCOME_CATEGORIES
@@ -179,6 +181,24 @@ export default function History() {
                   color={c.color}
                   selected={filters.category === c.key}
                   onPress={() => setFilters((f) => ({ ...f, category: c.key }))}
+                />
+              ))}
+            </ChipRow>
+          ) : null}
+          {projects.length && filters.type !== 'income' && filters.type !== 'transfer' ? (
+            <ChipRow>
+              <Chip
+                label={`${t.projects.field}: ${t.common.all}`}
+                selected={filters.projectId == null}
+                onPress={() => setFilters((f) => ({ ...f, projectId: null }))}
+              />
+              {projects.map((p) => (
+                <Chip
+                  key={p.id}
+                  icon="hammer-outline"
+                  label={p.name}
+                  selected={filters.projectId === p.id}
+                  onPress={() => setFilters((f) => ({ ...f, projectId: p.id }))}
                 />
               ))}
             </ChipRow>
