@@ -56,6 +56,8 @@ export interface Transaction {
   rateDate: ISODate | null;
   /** Photo of the scanned invoice the expense comes from, when the user kept it. */
   invoiceId?: number | null;
+  /** Project (a house, a car) the expense belongs to; expenses only. */
+  projectId?: number | null;
 }
 
 /** Photo of a scanned invoice (downscaled JPEG data URI). */

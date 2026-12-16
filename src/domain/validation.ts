@@ -1,6 +1,6 @@
 import { isValidISODate } from './dates';
 import { isCurrency } from './money';
-import type { Transaction, TransactionType } from './types';
+import type { ISODate, Transaction, TransactionType } from './types';
 
 export type TransactionDraft = Omit<Transaction, 'id' | 'createdAt'>;
 
@@ -44,7 +44,7 @@ export function validateTransaction(d: TransactionDraft): DraftError | null {
 /**
  * Normalizes a draft before saving: no fee/destination outside transfers, no category
  * on transfers, a received amount only between accounts of different currencies, and
- * a typed foreign amount only on incomes and expenses.
+ * a typed foreign amount only on incomes and expenses, a project only on expenses.
  */
 export function normalizeTransaction(d: TransactionDraft, sameCurrency = true): TransactionDraft {
   if (d.type === 'transfer') {
@@ -53,6 +53,7 @@ export function normalizeTransaction(d: TransactionDraft, sameCurrency = true): 
       category: null,
       note: d.note.trim(),
       toAmount: sameCurrency ? null : d.toAmount,
+      projectId: null,
       ...NO_ORIGINAL,
     };
   }
@@ -63,7 +64,33 @@ export function normalizeTransaction(d: TransactionDraft, sameCurrency = true): 
     toAccountId: null,
     toAmount: null,
     note: d.note.trim(),
+    projectId: d.type === 'expense' ? (d.projectId ?? null) : null,
     ...original,
+  };
+}
+
+/**
+ * A copy of an operation to save again ("Duplicate"): same amounts, account, category, note
+ * and project, dated `today`, without the invoice photo or the recurring payment it settled.
+ */
+export function duplicateTransaction(t: Transaction, today: ISODate): TransactionDraft {
+  return {
+    type: t.type,
+    amount: t.amount,
+    fee: t.fee,
+    toAmount: t.toAmount,
+    accountId: t.accountId,
+    toAccountId: t.toAccountId,
+    category: t.category,
+    note: t.note,
+    date: today,
+    recurringId: null,
+    originalCurrency: t.originalCurrency,
+    originalAmount: t.originalAmount,
+    rate: t.rate,
+    rateDate: t.rateDate,
+    invoiceId: null,
+    projectId: t.projectId ?? null,
   };
 }
 
