@@ -5,7 +5,7 @@ import { isSyncTable, SHARED_SETTINGS, tableSpec, type SyncTable, type TableSpec
 export const SYNC_FORMAT = 1;
 
 /** Schema version of the rows this app writes: the number of migrations (src/db/schema.ts). */
-export const SYNC_SCHEMA = 13;
+export const SYNC_SCHEMA = 14;
 
 export type SqlValue = string | number | null;
 

@@ -91,6 +91,7 @@ const EMPTY: Snapshot = {
   goals: [],
   goalContributions: [],
   credits: [],
+  projects: [],
   settings: {},
 };
 

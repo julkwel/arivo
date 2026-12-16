@@ -11,7 +11,7 @@ import { adapter, memoryDb } from './sqlite';
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const HLC = /^\d{13}-\d{4}-[0-9a-f]{8}$/;
 
-const SYNCED = [
+const SYNCED_V12 = [
   'accounts',
   'transactions',
   'recurrings',
@@ -23,6 +23,7 @@ const SYNCED = [
   'credits',
   'invoices',
 ];
+const SYNCED = [...SYNCED_V12, 'projects'];
 
 /** A database at v11 with a row in every table, as on a phone running 1.4.0. */
 function v11Database(): DatabaseSync {
@@ -64,20 +65,21 @@ const enable = (raw: DatabaseSync) => raw.exec('UPDATE sync_state SET enabled = 
 describe('migration v12 (family sync)', () => {
   it('gives every v11 row a distinct uid and changes nothing else', async () => {
     const raw = v11Database();
-    const before = Object.fromEntries(SYNCED.map((t) => [t, raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all()]));
+    const before = Object.fromEntries(SYNCED_V12.map((t) => [t, raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all()]));
     await migrate(adapter(raw));
 
     expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
     const uids = new Set<string>();
-    for (const t of SYNCED) {
-      const rows = raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all() as { uid: string }[];
-      expect(rows.map(({ uid: _uid, ...r }) => r), t).toEqual(before[t]);
+    for (const t of SYNCED_V12) {
+      // v14 adds transactions.project_id, NULL on every existing row.
+      const rows = raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all() as { uid: string; project_id?: null }[];
+      expect(rows.map(({ uid: _uid, project_id: _p, ...r }) => r), t).toEqual(before[t]);
       for (const { uid } of rows) {
         expect(uid, t).toMatch(UUID_V4);
         uids.add(uid);
       }
     }
-    expect(uids.size).toBe(SYNCED.length + 1);
+    expect(uids.size).toBe(SYNCED_V12.length + 1);
     // Sync starts disabled: the migration notes nothing.
     expect(raw.prepare('SELECT enabled, applying, cursor, family_id FROM sync_state').get()).toEqual({
       enabled: 0,

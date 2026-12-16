@@ -45,9 +45,9 @@ function noteChange(tbl: string, uid: string, deleted: 0 | 1) {
       ON CONFLICT (tbl, uid) DO UPDATE SET hlc = excluded.hlc, dirty = 1, deleted = excluded.deleted;`;
 }
 
-function v12(): string {
-  const tables = SYNCED_TABLES_V12.map(
-    (t) => `
+/** uid, its unique index and the triggers noting changes, for one synced table. Frozen with v12. */
+function syncTriggers(t: string): string {
+  return `
   ALTER TABLE ${t} ADD COLUMN uid TEXT;
   UPDATE ${t} SET uid = ${UUID_SQL};
   CREATE UNIQUE INDEX ${t}_uid ON ${t}(uid);
@@ -60,8 +60,11 @@ function v12(): string {
   CREATE TRIGGER ${t}_sync_update AFTER UPDATE ON ${t} WHEN NEW.uid IS NOT NULL AND ${TRACKING_SQL} BEGIN${noteChange(t, 'NEW.uid', 0)}
   END;
   CREATE TRIGGER ${t}_sync_delete AFTER DELETE ON ${t} WHEN OLD.uid IS NOT NULL AND ${TRACKING_SQL} BEGIN${noteChange(t, 'OLD.uid', 1)}
-  END;`,
-  );
+  END;`;
+}
+
+function v12(): string {
+  const tables = SYNCED_TABLES_V12.map(syncTriggers);
   const shared = SHARED_SETTINGS_V12.map((k) => `'${k}'`).join(', ');
   return `
   -- enabled: this phone is in a family. applying: a remote change is being written (not noted).
@@ -421,6 +424,25 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE sync_state ADD COLUMN last_sync TEXT;
   ALTER TABLE sync_state ADD COLUMN last_error TEXT;
   ALTER TABLE sync_state ADD COLUMN blocked_schema INTEGER;
+  `,
+  // v14: projects (a house, a car) and the expenses that belong to them (docs/projets-depenses.md).
+  // A project is not a ledger: its expenses are ordinary transactions, they debit their account.
+  // Deleting a project keeps its expenses, unlinked. Synced like the v12 tables.
+  `
+  CREATE TABLE projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date TEXT CHECK (end_date IS NULL OR end_date >= start_date),
+    budget INTEGER CHECK (budget IS NULL OR budget > 0),
+    currency TEXT NOT NULL DEFAULT 'MGA',
+    note TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  ALTER TABLE transactions ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+  CREATE INDEX transactions_project ON transactions(project_id) WHERE project_id IS NOT NULL;
+  ${syncTriggers('projects')}
   `,
 ];
 

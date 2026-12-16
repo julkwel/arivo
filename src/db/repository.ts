@@ -9,6 +9,7 @@ import { isCurrency, type Currency } from '../domain/money';
 import { loanInterest, type Loan, type LoanDraft, type LoanRepayment, type RepaymentDraft } from '../domain/loans';
 import type { ContributionDraft, Goal, GoalContribution, GoalDraft } from '../domain/goals';
 import type { Credit, CreditDraft } from '../domain/credit';
+import type { Project, ProjectDraft } from '../domain/projects';
 import type { Account, ISODate, Invoice, OccurrenceRecord, Recurring, Transaction } from '../domain/types';
 import type { TransactionDraft } from '../domain/validation';
 
@@ -43,6 +44,19 @@ interface TransactionRow {
   rate: number | null;
   rate_date: string | null;
   invoice_id: number | null;
+  project_id: number | null;
+}
+
+interface ProjectRow {
+  id: number;
+  name: string;
+  start_date: string;
+  end_date: string | null;
+  budget: number | null;
+  currency: string;
+  note: string;
+  archived: number;
+  created_at: string;
 }
 
 interface RecurringRow {
@@ -166,6 +180,19 @@ const toTransaction = (r: TransactionRow): Transaction => ({
   rate: r.rate,
   rateDate: r.rate_date,
   invoiceId: r.invoice_id,
+  projectId: r.project_id,
+});
+
+const toProject = (r: ProjectRow): Project => ({
+  id: r.id,
+  name: r.name,
+  startDate: r.start_date,
+  endDate: r.end_date,
+  budget: r.budget,
+  currency: currencyOf(r.currency),
+  note: r.note,
+  archived: !!r.archived,
+  createdAt: r.created_at,
 });
 
 const toRecurring = (r: RecurringRow): Recurring => ({
@@ -267,11 +294,12 @@ export interface Snapshot {
   goals: Goal[];
   goalContributions: GoalContribution[];
   credits: Credit[];
+  projects: Project[];
   settings: Record<string, string>;
 }
 
 export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
-  const [accounts, transactions, recurrings, records, loans, loanRepayments, goals, goalContributions, credits, settings] = await Promise.all([
+  const [accounts, transactions, recurrings, records, loans, loanRepayments, goals, goalContributions, credits, projects, settings] = await Promise.all([
     db.getAllAsync<AccountRow>('SELECT * FROM accounts ORDER BY archived, id'),
     db.getAllAsync<TransactionRow>('SELECT * FROM transactions ORDER BY date DESC, id DESC'),
     db.getAllAsync<RecurringRow>('SELECT * FROM recurrings ORDER BY name COLLATE NOCASE'),
@@ -281,6 +309,7 @@ export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
     db.getAllAsync<GoalRow>('SELECT * FROM goals ORDER BY archived, target_date, id'),
     db.getAllAsync<ContributionRow>('SELECT * FROM goal_contributions ORDER BY date DESC, id DESC'),
     db.getAllAsync<CreditRow>('SELECT * FROM credits ORDER BY last_payment_date, id'),
+    db.getAllAsync<ProjectRow>('SELECT * FROM projects ORDER BY archived, start_date DESC, id DESC'),
     db.getAllAsync<{ key: string; value: string }>('SELECT * FROM settings'),
   ]);
   return {
@@ -293,6 +322,7 @@ export async function loadSnapshot(db: SQLiteDatabase): Promise<Snapshot> {
     goals: goals.map(toGoal),
     goalContributions: goalContributions.map(toContribution),
     credits: credits.map(toCredit),
+    projects: projects.map(toProject),
     settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),
   };
 }
@@ -366,7 +396,7 @@ export async function deleteAccount(db: SQLiteDatabase, id: number): Promise<voi
 export async function insertTransaction(db: SQLiteDatabase, t: TransactionDraft): Promise<number> {
   const r = await db.runAsync(
     `INSERT INTO transactions (type, amount, fee, to_amount, account_id, to_account_id, category, note, date, created_at, recurring_id,
-     original_currency, original_amount, rate, rate_date, invoice_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     original_currency, original_amount, rate, rate_date, invoice_id, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     t.type,
     t.amount,
     t.fee,
@@ -383,6 +413,7 @@ export async function insertTransaction(db: SQLiteDatabase, t: TransactionDraft)
     t.rate,
     t.rateDate,
     t.invoiceId ?? null,
+    t.type === 'expense' ? (t.projectId ?? null) : null,
   );
   return r.lastInsertRowId;
 }
@@ -410,7 +441,7 @@ async function pruneInvoices(db: SQLiteDatabase): Promise<void> {
 export async function updateTransaction(db: SQLiteDatabase, id: number, t: TransactionDraft): Promise<void> {
   await db.runAsync(
     `UPDATE transactions SET type = ?, amount = ?, fee = ?, to_amount = ?, account_id = ?, to_account_id = ?,
-     category = ?, note = ?, date = ?, original_currency = ?, original_amount = ?, rate = ?, rate_date = ? WHERE id = ?`,
+     category = ?, note = ?, date = ?, original_currency = ?, original_amount = ?, rate = ?, rate_date = ?, project_id = ? WHERE id = ?`,
     t.type,
     t.amount,
     t.fee,
@@ -424,6 +455,7 @@ export async function updateTransaction(db: SQLiteDatabase, id: number, t: Trans
     t.originalAmount,
     t.rate,
     t.rateDate,
+    t.type === 'expense' ? (t.projectId ?? null) : null,
     id,
   );
 }
@@ -836,6 +868,63 @@ export async function deleteContribution(db: SQLiteDatabase, id: number): Promis
     if (!row) return;
     if ((await goalSaved(db, row.goal_id, id)) < 0) throw new GoalOverdrawnError('saved below zero');
     await db.runAsync('DELETE FROM goal_contributions WHERE id = ?', id);
+  });
+}
+
+// Projects
+
+export async function insertProject(db: SQLiteDatabase, p: ProjectDraft): Promise<number> {
+  const r = await db.runAsync(
+    'INSERT INTO projects (name, start_date, end_date, budget, currency, note, archived, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    p.name.trim(),
+    p.startDate,
+    p.endDate,
+    p.budget,
+    p.currency,
+    p.note.trim(),
+    p.archived ? 1 : 0,
+    now(),
+  );
+  return r.lastInsertRowId;
+}
+
+/** The currency stays the one of the creation: the expenses' totals are computed in it. */
+export async function updateProject(db: SQLiteDatabase, id: number, p: ProjectDraft): Promise<void> {
+  await db.runAsync(
+    'UPDATE projects SET name = ?, start_date = ?, end_date = ?, budget = ?, note = ?, archived = ? WHERE id = ?',
+    p.name.trim(),
+    p.startDate,
+    p.endDate,
+    p.budget,
+    p.note.trim(),
+    p.archived ? 1 : 0,
+    id,
+  );
+}
+
+/** Done (or reopened): out of the active projects; its expenses stay. */
+export async function setProjectArchived(db: SQLiteDatabase, id: number, archived: boolean): Promise<void> {
+  await db.runAsync('UPDATE projects SET archived = ? WHERE id = ?', archived ? 1 : 0, id);
+}
+
+/**
+ * Deletes a project. Its expenses stay, unlinked (ON DELETE SET NULL, balances unchanged),
+ * unless `withExpenses`: then they are deleted too and their accounts get the money back.
+ */
+export async function deleteProject(db: SQLiteDatabase, id: number, { withExpenses }: { withExpenses: boolean }): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    if (withExpenses) {
+      const rows = await db.getAllAsync<{ id: number }>('SELECT id FROM transactions WHERE project_id = ?', id);
+      for (const r of rows) await removeTransaction(db, r.id);
+    }
+    await db.runAsync('DELETE FROM projects WHERE id = ?', id);
+  });
+}
+
+/** Saves several expenses at once ("do again" a group), all or none. */
+export async function insertProjectExpenses(db: SQLiteDatabase, drafts: TransactionDraft[]): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    for (const d of drafts) await insertTransaction(db, d);
   });
 }
 

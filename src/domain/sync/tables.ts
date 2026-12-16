@@ -13,6 +13,7 @@ export type SyncTable =
   | 'loan_repayments'
   | 'goal_contributions'
   | 'credits'
+  | 'projects'
   | 'transactions'
   | 'occurrence_records'
   | 'settings';
@@ -109,6 +110,11 @@ export const SYNC_TABLES: TableSpec[] = [
     fks: [fk('recurring_id', 'recurrings', 'setNull')],
   },
   {
+    name: 'projects',
+    columns: ['name', 'start_date', 'end_date', 'budget', 'currency', 'note', 'archived', 'created_at'],
+    fks: [],
+  },
+  {
     name: 'transactions',
     columns: [
       'type',
@@ -129,6 +135,8 @@ export const SYNC_TABLES: TableSpec[] = [
       fk('to_account_id', 'accounts', 'restrict'),
       fk('recurring_id', 'recurrings', 'setNull'),
       fk('invoice_id', 'invoices', 'setNull'),
+      // A project deleted on another phone leaves the expense on its account, unlinked.
+      fk('project_id', 'projects', 'setNull'),
     ],
   },
   {
