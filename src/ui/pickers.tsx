@@ -288,7 +288,17 @@ export function CategoryPicker({
  * One operation of a list. Seen from `accountId` (history filtered on an account), a
  * transfer reads as money sent ("→ Savings", −) or received ("← Main", +).
  */
-export function TransactionRow({ tx, onPress, accountId }: { tx: Transaction; onPress?: () => void; accountId?: number | null }) {
+export function TransactionRow({
+  tx,
+  onPress,
+  onLongPress,
+  accountId,
+}: {
+  tx: Transaction;
+  onPress?: () => void;
+  onLongPress?: () => void;
+  accountId?: number | null;
+}) {
   const { theme, t, lang, accounts, money } = useApp();
   const account = (id: number | null) => accounts.find((a) => a.id === id);
   const name = (id: number | null) => account(id)?.name ?? '—';
@@ -320,7 +330,7 @@ export function TransactionRow({ tx, onPress, accountId }: { tx: Transaction; on
   // Received side: the amount credited, in the destination currency, without the fee.
   const shown = side === 'in' ? { amount: tx.toAmount ?? tx.amount, currency: to?.currency } : { amount: tx.amount, currency: from?.currency };
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.txRow, pressed && { opacity: 0.7 }]}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [styles.txRow, pressed && { opacity: 0.7 }]}>
       <IconBadge icon={icon} color={color} />
       <View style={{ flex: 1, gap: 2 }}>
         <AppText variant="bodyStrong" numberOfLines={1}>

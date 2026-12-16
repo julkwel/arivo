@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, View } from 'react-native';
-import type { ProjectState, ProjectStatus } from '../domain/projects';
+import type { Project, ProjectState, ProjectStatus } from '../domain/projects';
 import { formatDate, type Dictionary, type Language } from '../i18n';
 import type { MoneyFormat } from '../state/AppProvider';
 import { useApp } from '../state/AppProvider';
 import type { Theme } from './theme';
-import { AppText, StackBar } from './components';
+import { AppText, Chip, StackBar, Wrap } from './components';
 import { radius, space } from './theme';
 
 export function projectStatusColor(theme: Theme, status: ProjectStatus): string {
@@ -81,6 +81,23 @@ export function ProjectRow({ state, onPress }: { state: ProjectState; onPress: (
         {projectTimeline(state, t, lang)} · {t.projects.expensesCount(state.count)}
       </AppText>
     </Pressable>
+  );
+}
+
+/**
+ * Project of an expense: none, an ongoing project, or the one it already has (even done).
+ * Shows nothing when there is no project to choose.
+ */
+export function ProjectPicker({ projects, value, onChange }: { projects: Project[]; value: number | null; onChange: (id: number | null) => void }) {
+  const { t } = useApp();
+  const shown = projects.filter((p) => !p.archived || p.id === value);
+  return (
+    <Wrap>
+      <Chip label={t.projects.none} selected={value == null} onPress={() => onChange(null)} />
+      {shown.map((p) => (
+        <Chip key={p.id} icon="hammer-outline" label={p.name} selected={value === p.id} onPress={() => onChange(p.id)} />
+      ))}
+    </Wrap>
   );
 }
 

@@ -47,6 +47,7 @@ function Navigator() {
           <Stack.Screen name="contribution" options={modal} />
           <Stack.Screen name="credit-form" options={modal} />
           <Stack.Screen name="project-form" options={modal} />
+          <Stack.Screen name="project-redo" options={modal} />
           <Stack.Screen name="loans" />
           <Stack.Screen name="loan" />
           <Stack.Screen name="goals" />

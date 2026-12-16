@@ -1,6 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, View } from 'react-native';
 import { insertScannedExpenses } from '../db/repository';
@@ -37,6 +37,7 @@ import {
   type IconName,
 } from '../ui/components';
 import { AccountPicker, CategoryPicker, DateField } from '../ui/pickers';
+import { ProjectPicker } from '../ui/projects';
 import { space } from '../ui/theme';
 
 /** A line as typed: numbers stay text (in units of the account's currency) until saved. */
@@ -59,8 +60,9 @@ let nextKey = 1;
  * becoming one expense per line or a single expense of the total.
  */
 export default function ScanInvoice() {
-  const { t, theme, lang, today, accounts, money, mutate } = useApp();
+  const { t, theme, lang, today, accounts, projects, money, mutate } = useApp();
   const router = useRouter();
+  const params = useLocalSearchParams<{ projectId?: string }>();
   const usable = accounts.filter((a) => !a.archived);
 
   const [phase, setPhase] = useState<'pick' | 'reading' | 'review'>('pick');
@@ -78,6 +80,10 @@ export default function ScanInvoice() {
   const [vendor, setVendor] = useState('');
   const [mode, setMode] = useState<ScanMode>('lines');
   const [keep, setKeep] = useState(false);
+  // Every expense of the invoice goes to this project (hardware store bill for the house).
+  const [projectId, setProjectId] = useState<number | null>(
+    params.projectId && projects.some((p) => p.id === Number(params.projectId)) ? Number(params.projectId) : null,
+  );
   const [openCategory, setOpenCategory] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -243,6 +249,7 @@ export default function ScanInvoice() {
       category: l.category,
     }));
     const drafts = scanExpenses({
+      projectId,
       mode,
       lines: review,
       total: printed ?? linesTotal(review),
@@ -488,6 +495,11 @@ export default function ScanInvoice() {
       <Field label={t.transaction.account}>
         <AccountPicker accounts={usable} value={accountId} onChange={setAccountId} />
       </Field>
+      {projects.some((p) => !p.archived) ? (
+        <Field label={`${t.projects.field} (${t.common.optional})`}>
+          <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} />
+        </Field>
+      ) : null}
       <Field label={t.transaction.date}>
         <DateField value={date} onChange={(d) => d && setDate(d)} />
       </Field>

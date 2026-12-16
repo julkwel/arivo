@@ -151,4 +151,9 @@ describe('expenses from a scan', () => {
     const many = Array.from({ length: 80 }, (_, i) => ({ ...lines[0], label: `Article numéro ${i}` }));
     expect(scanExpenses({ ...base, mode: 'single', lines: many })[0].note).toHaveLength(500);
   });
+
+  it('puts every expense of the invoice in the chosen project', () => {
+    expect(scanExpenses({ ...base, mode: 'lines', projectId: 7 }).map((e) => e.projectId)).toEqual([7, 7]);
+    expect(scanExpenses({ ...base, mode: 'single' })[0].projectId).toBeNull();
+  });
 });

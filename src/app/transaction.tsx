@@ -6,53 +6,74 @@ import { balanceAfterSave } from '../domain/balances';
 import { convertAtRate, defaultRate, parseRate, rateDecimals, rateToInput } from '../domain/foreign';
 import { rateBetween } from '../domain/fx';
 import { DEFAULT_CURRENCY, amountToInput, currencySymbol, minorFactor, parseAmount, type Currency } from '../domain/money';
+import { normalizeNote, outsideDates, suggestExpenses } from '../domain/projects';
 import type { TransactionType } from '../domain/types';
-import { normalizeTransaction, parseTransactionType, validateTransaction, type DraftError, type TransactionDraft } from '../domain/validation';
+import {
+  duplicateTransaction,
+  normalizeTransaction,
+  parseTransactionType,
+  validateTransaction,
+  type DraftError,
+  type TransactionDraft,
+} from '../domain/validation';
 import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
-import { AppText, Button, Card, Empty, ErrorText, Field, Input, Screen, Segmented } from '../ui/components';
+import { AppText, Button, Card, Chip, Empty, ErrorText, Field, Input, Screen, Segmented, Wrap } from '../ui/components';
 import { AccountPicker, CategoryPicker, CurrencyPicker, DateField } from '../ui/pickers';
+import { ProjectPicker } from '../ui/projects';
 import { space } from '../ui/theme';
 import { alert } from '../ui/alert';
 
 export default function TransactionForm() {
-  const { t, theme, lang, today, db, accounts, balances, transactions, recurrings, fx, money, mutate, prefs, rateHistory, ensureRatesOn } =
+  const { t, theme, lang, today, db, accounts, balances, transactions, recurrings, projects, fx, money, mutate, prefs, rateHistory, ensureRatesOn } =
     useApp();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id?: string;
     type?: TransactionType;
+    /** Expense of this project (from the project's screen). */
+    projectId?: string;
+    /** Operation to duplicate: same content, dated today. */
+    copyOf?: string;
   }>();
   const existing = params.id ? transactions.find((tx) => tx.id === Number(params.id)) : undefined;
+  const source = params.copyOf ? transactions.find((tx) => tx.id === Number(params.copyOf)) : undefined;
+  // What the form starts from: the operation edited, or a copy of the one duplicated.
+  const start = existing ?? (source ? { ...duplicateTransaction(source, today), id: 0, createdAt: '' } : undefined);
   const usable = accounts.filter((a) => !a.archived || a.id === existing?.accountId || a.id === existing?.toAccountId);
-  const firstAccount = usable[0]?.id ?? 0;
+  // A duplicated operation keeps its account unless it was archived since.
+  const startAccount = start && usable.some((a) => a.id === start.accountId) ? start.accountId : undefined;
+  const firstAccount = startAccount ?? usable[0]?.id ?? 0;
   const currencyOf = (id: number | null | undefined): Currency => accounts.find((a) => a.id === id)?.currency ?? DEFAULT_CURRENCY;
 
-  const [type, setType] = useState<TransactionType>(existing?.type ?? parseTransactionType(params.type));
+  const [type, setType] = useState<TransactionType>(start?.type ?? parseTransactionType(params.type));
   const [amount, setAmount] = useState(
-    existing?.originalCurrency && existing.originalAmount
-      ? amountToInput(existing.originalAmount, existing.originalCurrency, lang)
-      : existing
-        ? amountToInput(existing.amount, currencyOf(existing.accountId), lang)
+    start?.originalCurrency && start.originalAmount
+      ? amountToInput(start.originalAmount, start.originalCurrency, lang)
+      : start
+        ? amountToInput(start.amount, currencyOf(start.accountId), lang)
         : '',
   );
   // Currency the amount is typed in; null = the account's.
-  const [entry, setEntry] = useState<Currency | null>(existing?.originalCurrency ?? null);
+  const [entry, setEntry] = useState<Currency | null>(start?.originalCurrency ?? null);
   // Exact rate typed by the user; empty = the rate of the operation's date.
   const [rateInput, setRateInput] = useState(
-    existing?.originalCurrency && existing.rate && existing.rateDate == null ? rateToInput(existing.rate, lang) : '',
+    start?.originalCurrency && start.rate && start.rateDate == null ? rateToInput(start.rate, lang) : '',
   );
-  const [fee, setFee] = useState(existing?.fee ? amountToInput(existing.fee, currencyOf(existing.accountId), lang) : '');
+  const [fee, setFee] = useState(start?.fee ? amountToInput(start.fee, currencyOf(start.accountId), lang) : '');
   const [received, setReceived] = useState(
-    existing?.toAmount != null ? amountToInput(existing.toAmount, currencyOf(existing.toAccountId), lang) : '',
+    start?.toAmount != null ? amountToInput(start.toAmount, currencyOf(start.toAccountId), lang) : '',
   );
   const [accountId, setAccountId] = useState<number | null>(existing?.accountId ?? firstAccount);
   const [toAccountId, setToAccountId] = useState<number | null>(
-    existing?.toAccountId ?? usable.find((a) => a.id !== firstAccount)?.id ?? null,
+    start?.toAccountId ?? usable.find((a) => a.id !== firstAccount)?.id ?? null,
   );
-  const [category, setCategory] = useState<string | null>(existing?.category ?? (type === 'income' ? 'salary' : 'food'));
-  const [note, setNote] = useState(existing?.note ?? '');
-  const [date, setDate] = useState(existing?.date ?? today);
+  const [category, setCategory] = useState<string | null>(start?.category ?? (type === 'income' ? 'salary' : 'food'));
+  const [note, setNote] = useState(start?.note ?? '');
+  const [date, setDate] = useState(start?.date ?? today);
+  const [projectId, setProjectId] = useState<number | null>(
+    start ? (start.projectId ?? null) : params.projectId && projects.some((p) => p.id === Number(params.projectId)) ? Number(params.projectId) : null,
+  );
   const [error, setError] = useState<DraftError | null>(null);
   const [saving, setSaving] = useState(false);
   const [invoice, setInvoice] = useState<string | null>(null);
@@ -105,6 +126,24 @@ export default function TransactionForm() {
   const keyboard = (c: Currency) => (minorFactor(c) > 1 ? 'decimal-pad' : 'number-pad');
 
   const recurring = existing?.recurringId ? recurrings.find((r) => r.id === existing.recurringId) : undefined;
+  const project = projects.find((p) => p.id === projectId);
+  const outside = project && type === 'expense' ? outsideDates(project, date) : null;
+  // Past expenses to type again: the project's first, then any matching the note.
+  const suggestions =
+    !existing && type === 'expense'
+      ? suggestExpenses(transactions, { projectId, query: note, today }).filter((s) => normalizeNote(s.note) !== normalizeNote(note))
+      : [];
+  const applySuggestion = (s: (typeof suggestions)[number]) => {
+    const account = usable.some((a) => a.id === s.accountId) ? s.accountId : accountId;
+    setNote(s.note);
+    if (s.category) setCategory(s.category);
+    setAccountId(account);
+    setEntry(null);
+    setRateInput('');
+    // The last amount was in its account's currency: only reused on an account of that currency.
+    if (currencyOf(account) === currencyOf(s.accountId)) setAmount(amountToInput(s.amount, currencyOf(account), lang));
+    setError(null);
+  };
 
   const changeType = (ty: TransactionType) => {
     setType(ty);
@@ -130,6 +169,7 @@ export default function TransactionForm() {
         originalAmount: foreign ? (parsedAmount ?? 0) : null,
         rate: foreign ? rate : null,
         rateDate: foreign && !rateInput.trim() ? (autoRate?.date ?? null) : null,
+        projectId,
       },
       !crossCurrency,
     );
@@ -224,12 +264,12 @@ export default function TransactionForm() {
   return (
     <Screen title={existing ? t.transaction.edit : t.transaction.new} back>
       {typePicker}
-      {!existing && type === 'expense' ? (
+      {!existing && !source && type === 'expense' ? (
         <Button
           label={t.scan.button}
           icon="scan-outline"
           kind="secondary"
-          onPress={() => router.replace('/scan')}
+          onPress={() => router.replace(projectId != null ? { pathname: '/scan', params: { projectId } } : '/scan')}
           style={{ marginTop: space.md }}
         />
       ) : null}
@@ -369,6 +409,16 @@ export default function TransactionForm() {
           </Field>
         </>
       )}
+      {type === 'expense' && (projects.some((p) => !p.archived) || project) ? (
+        <Field label={`${t.projects.field} (${t.common.optional})`} hint={outside ? t.projects[outside] : undefined}>
+          <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} />
+        </Field>
+      ) : null}
+      {type !== 'expense' && project ? (
+        <AppText variant="caption" color={theme.warning} style={{ marginBottom: space.md }}>
+          {t.projects.onlyExpenses}
+        </AppText>
+      ) : null}
 
       <Field label={t.transaction.date}>
         <DateField value={date} onChange={(d) => d && setDate(d)} />
@@ -376,6 +426,23 @@ export default function TransactionForm() {
       <Field label={t.transaction.note}>
         <Input value={note} onChangeText={setNote} placeholder={t.transaction.notePlaceholder} maxLength={120} />
       </Field>
+      {suggestions.length ? (
+        <View style={{ marginTop: -space.sm, marginBottom: space.lg, gap: space.xs }}>
+          <AppText variant="caption" muted>
+            {t.projects.suggestions}
+          </AppText>
+          <Wrap>
+            {suggestions.map((s) => (
+              <Chip
+                key={s.note}
+                icon="time-outline"
+                label={`${s.note} · ${money.format(s.amount, currencyOf(s.accountId))}`}
+                onPress={() => applySuggestion(s)}
+              />
+            ))}
+          </Wrap>
+        </View>
+      ) : null}
 
       <ErrorText>{error ? t.transaction.errors[error] : null}</ErrorText>
       <Button label={t.common.save} onPress={save} loading={saving} />
@@ -385,6 +452,15 @@ export default function TransactionForm() {
           kind="secondary"
           icon="receipt-outline"
           onPress={async () => setInvoice(await getInvoiceImage(db, existing.invoiceId!))}
+          style={{ marginTop: space.md }}
+        />
+      ) : null}
+      {existing ? (
+        <Button
+          label={t.projects.duplicate}
+          kind="secondary"
+          icon="copy-outline"
+          onPress={() => router.replace({ pathname: '/transaction', params: { copyOf: existing.id } })}
           style={{ marginTop: space.md }}
         />
       ) : null}

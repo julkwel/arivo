@@ -472,6 +472,8 @@ export interface ScanSave {
   vendor: string;
   /** Formats a quantity for the notes ("×2,5"). */
   quantity: (q: number) => string;
+  /** Project every expense of the invoice belongs to, if any. */
+  projectId?: number | null;
 }
 
 const NOTE_MAX = 500;
@@ -496,6 +498,7 @@ export function scanExpenses(s: ScanSave): TransactionDraft[] {
     originalAmount: null,
     rate: null,
     rateDate: null,
+    projectId: s.projectId ?? null,
   });
   const vendor = s.vendor.trim();
   if (s.mode === 'single') {

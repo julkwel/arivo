@@ -1,8 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { setProjectArchived } from '../db/repository';
 import { findCategory } from '../domain/categories';
-import { projectState } from '../domain/projects';
+import { expenseGroups, projectState } from '../domain/projects';
+import { formatDate } from '../i18n';
 import { useApp } from '../state/AppProvider';
 import { Amount, AppText, BigAmount, Button, Card, Divider, Empty, IconBadge, IconButton, Screen, SectionTitle, type IconName } from '../ui/components';
 import { TransactionRow } from '../ui/pickers';
@@ -35,6 +37,7 @@ export default function ProjectDetail() {
       <Amount value={value} currency={project.currency} color={color} variant={strong ? 'bodyStrong' : 'body'} />
     </View>
   );
+  const groups = project.archived ? [] : expenseGroups(transactions, project.id).slice(0, 3);
   const addExpense = () => router.push({ pathname: '/transaction', params: { type: 'expense', projectId: project.id } });
 
   return (
@@ -117,6 +120,34 @@ export default function ProjectDetail() {
         </View>
       )}
 
+      {groups.length ? (
+        <>
+          <SectionTitle>{t.projects.redo}</SectionTitle>
+          <Card style={{ paddingVertical: space.xs }}>
+            {groups.map((g, i) => (
+              <View key={g.date}>
+                {i > 0 ? <Divider /> : null}
+                <Pressable
+                  onPress={() => router.push({ pathname: '/project-redo', params: { projectId: project.id, date: g.date } })}
+                  style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
+                >
+                  <Ionicons name="repeat-outline" size={20} color={theme.accentText} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <AppText variant="bodyStrong" numberOfLines={1}>
+                      {g.expenses.map((e) => e.note || t.categories[findCategory(e.category).key]).join(' + ')}
+                    </AppText>
+                    <AppText variant="caption" muted>
+                      {t.projects.redoGroup(formatDate(g.date, lang), g.expenses.length)}
+                    </AppText>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
+                </Pressable>
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
+
       <SectionTitle>{t.projects.expenses}</SectionTitle>
       <Card style={{ paddingVertical: space.xs }}>
         {s.expenses.length === 0 ? (
@@ -125,11 +156,21 @@ export default function ProjectDetail() {
           s.expenses.map((tx, i) => (
             <View key={tx.id}>
               {i > 0 ? <Divider /> : null}
-              <TransactionRow tx={tx} onPress={() => router.push({ pathname: '/transaction', params: { id: tx.id } })} />
+              <TransactionRow
+                tx={tx}
+                onPress={() => router.push({ pathname: '/transaction', params: { id: tx.id } })}
+                onLongPress={() => router.push({ pathname: '/transaction', params: { copyOf: tx.id } })}
+              />
             </View>
           ))
         )}
       </Card>
+
+      {s.expenses.length ? (
+        <AppText variant="caption" muted style={{ marginTop: space.sm }}>
+          {t.projects.longPressHint}
+        </AppText>
+      ) : null}
 
       {s.byCategory.length > 1 ? (
         <>
@@ -157,4 +198,5 @@ export default function ProjectDetail() {
 
 const styles = StyleSheet.create({
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
 });
